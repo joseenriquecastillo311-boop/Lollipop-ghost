@@ -213,7 +213,7 @@ function mover(dt, xr){
         const a = x > 0 ? -Math.PI/6 : Math.PI/6;
         const d = rig.position.clone().sub(cabeza).applyAxisAngle(arriba, a);
         const y = rig.position.y; rig.position.copy(cabeza).add(d); rig.position.y = y;
-        manos.forEach(h => h.antes = null);
+        manos.forEach(h => h.antes = null); vel.set(0,0,0);
         rig.rotation.y += a; giroListo = false;
       }
       if (Math.abs(x) < .3) giroListo = true;
@@ -283,10 +283,10 @@ const manos = [0,1].map(i => {
   const bolita = new T.Mesh(new T.IcosahedronGeometry(.08,1), roca(0x4aa3ff)); rig.add(bolita);
   return {g, bolita, antes:null};
 });
-const toca = p => p.y < .2 || muros.some(m =>
+const toca = p => p.y < .25 || muros.some(m =>
   Math.abs(p.x-m[0]) < m[2]/2 + .2 && Math.abs(p.z-m[1]) < m[3]/2 + .2);
 function impulsar(dt){
-  const empuje = new T.Vector3(); let n = 0, subir = 0;
+  const empuje = new T.Vector3(); let n = 0;
   if (calibrar > 0 && (calibrar -= dt) <= 0){
     // Deja tus ojos a 90 cm del piso, seas alto o bajito, parado o sentado
     const nuevo = .9 - (cabeza.y - rig.position.y);
@@ -304,30 +304,21 @@ function impulsar(dt){
     if (h.antes) p.y -= .06; // Cuesta un poco soltarse, para no temblar
     if (h.g.visible && toca(p)){
       if (h.antes){ empuje.add(h.antes.clone().sub(off)); n++; }
-      if (off.y + rig.position.y < .2) subir = Math.max(subir, .2 - off.y - rig.position.y);
       h.antes = off;
     } else h.antes = null;
   });
-  let dx, dz, dy;
+  // Altura fija: nunca subes ni bajas, así las manos siempre alcanzan el piso
   if (n){
-    empuje.divideScalar(n).setY(0).multiplyScalar(1.1).clampLength(0, .12);
-    dx = empuje.x; dz = empuje.z;
-    vel.x += (dx/dt - vel.x)*.5; vel.z += (dz/dt - vel.z)*.5;
-    vel.y = Math.min(1.5, subir/dt*.2);
-    dy = subir;
+    empuje.divideScalar(n).setY(0).multiplyScalar(1.15).clampLength(0, .1);
+    vel.copy(empuje).divideScalar(dt).clampLength(0, 4);
   } else {
-    vel.y -= 6*dt; // Gravedad suave
-    dx = vel.x*dt; dz = vel.z*dt; dy = Math.max(subir, vel.y*dt);
+    vel.multiplyScalar(Math.pow(.0002, dt)); // Mucha fricción: nada de hielo
+    if (vel.length() < .15) vel.set(0,0,0);
   }
-  if (Math.hypot(vel.x, vel.z) > 6){ const k = 6/Math.hypot(vel.x, vel.z); vel.x *= k; vel.z *= k; }
+  const dx = vel.x*dt, dz = vel.z*dt;
   if (!choca(cabeza.x+dx, cabeza.z)){ rig.position.x += dx; cabeza.x += dx; } else vel.x = 0;
   if (!choca(cabeza.x, cabeza.z+dz)){ rig.position.z += dz; cabeza.z += dz; } else vel.z = 0;
-  const y = Math.max(SUELO, Math.min(SUELO + 1.1, rig.position.y + dy));
-  cabeza.y += y - rig.position.y; rig.position.y = y;
-  if (y <= SUELO + .1 && !n){
-    if (y === SUELO) vel.y = 0;
-    const roce = Math.pow(.002, dt); // Frena rápido: menos resbalón vel.x *= roce; vel.z *= roce;
-  }
+  cabeza.y += SUELO - rig.position.y; rig.position.y = SUELO;
 }
 
 const reloj = new T.Clock();
