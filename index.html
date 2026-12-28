@@ -273,24 +273,36 @@ const manos = [0,1].map(i => {
 const toca = p => p.y < .2 || muros.some(m =>
   Math.abs(p.x-m[0]) < m[2]/2 + .2 && Math.abs(p.z-m[1]) < m[3]/2 + .2);
 function impulsar(dt){
-  const paso = new T.Vector3(); let n = 0;
+  const empuje = new T.Vector3(); let n = 0, subir = 0;
   manos.forEach(h => {
     const off = h.g.position.clone().applyAxisAngle(arriba, rig.rotation.y);
-    const t = h.g.visible && toca(off.clone().add(rig.position));
-    if (t && h.antes){ paso.add(h.antes.clone().sub(off)); n++; }
-    h.antes = t ? off : null;
+    const p = off.clone().add(rig.position);
+    if (h.antes) p.y -= .06; // Cuesta un poco soltarse, para no temblar
+    if (h.g.visible && toca(p)){
+      if (h.antes){ empuje.add(h.antes.clone().sub(off)); n++; }
+      if (off.y + rig.position.y < .2) subir = Math.max(subir, .2 - off.y - rig.position.y);
+      h.antes = off;
+    } else h.antes = null;
   });
+  let dx, dz, dy;
   if (n){
-    paso.divideScalar(n).clampLength(0, .2);
-    vel.copy(paso).divideScalar(dt).multiplyScalar(1.15).clampLength(0, 6);
+    empuje.divideScalar(n).setY(0).multiplyScalar(1.6).clampLength(0, .2);
+    dx = empuje.x; dz = empuje.z;
+    vel.x += (dx/dt - vel.x)*.5; vel.z += (dz/dt - vel.z)*.5;
+    vel.y = Math.min(2.5, subir/dt*.3);
+    dy = subir;
   } else {
-    vel.y -= 9.8*dt; paso.copy(vel).multiplyScalar(dt);
+    vel.y -= 6*dt; // Gravedad suave
+    dx = vel.x*dt; dz = vel.z*dt; dy = Math.max(subir, vel.y*dt);
   }
-  if (!choca(cabeza.x+paso.x, cabeza.z)){ rig.position.x += paso.x; cabeza.x += paso.x; } else vel.x = 0;
-  if (!choca(cabeza.x, cabeza.z+paso.z)){ rig.position.z += paso.z; cabeza.z += paso.z; } else vel.z = 0;
-  const y = Math.max(SUELO, Math.min(.8, rig.position.y + paso.y));
+  if (Math.hypot(vel.x, vel.z) > 6){ const k = 6/Math.hypot(vel.x, vel.z); vel.x *= k; vel.z *= k; }
+  if (!choca(cabeza.x+dx, cabeza.z)){ rig.position.x += dx; cabeza.x += dx; } else vel.x = 0;
+  if (!choca(cabeza.x, cabeza.z+dz)){ rig.position.z += dz; cabeza.z += dz; } else vel.z = 0;
+  const y = Math.max(SUELO, Math.min(.2, rig.position.y + dy));
   cabeza.y += y - rig.position.y; rig.position.y = y;
-  if (y === SUELO && !n){ vel.y = 0; vel.x *= .85; vel.z *= .85; }
+  if (y === SUELO && !n){
+    vel.y = 0; const roce = Math.pow(.1, dt); vel.x *= roce; vel.z *= roce;
+  }
 }
 
 const reloj = new T.Clock();
