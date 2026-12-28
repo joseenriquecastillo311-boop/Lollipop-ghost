@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Escapa de Lollipop</title>
+<style>
+body{margin:0;min-height:100vh;background:#140a1f;color:#f6e9ff;font-family:system-ui,sans-serif;display:grid;place-content:center;text-align:center;padding:24px}
+h1{color:#ff5fa2;font-size:2.4rem}
+button{font-size:1.3rem;padding:16px 28px;border:0;border-radius:40px;background:#ff5fa2;color:#140a1f}
+canvas{position:fixed;left:-9999px}
+</style>
+</head>
+<body>
+<h1>Escapa de Lollipop</h1>
+<p>Junta 3 llaves y toca la puerta.<br>Palanca izquierda: caminar. Palanca derecha: girar.</p>
+<button id="entrar">Entrar en VR</button>
+<p id="estado"></p>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T = THREE, estado = document.getElementById('estado');
+const scene = new T.Scene();
+scene.background = new T.Color(0x07030d);
+scene.fog = new T.Fog(0x07030d, 2, 16);
+const camera = new T.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 60);
+const rig = new T.Group(); rig.add(camera); scene.add(rig);
+const renderer = new T.WebGLRenderer({antialias:true});
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new T.AmbientLight(0x8877aa, 0.35));
+const linterna = new T.SpotLight(0xfff1d0, 1.4, 16, 0.5, 0.5);
+camera.add(linterna, linterna.target);
+linterna.target.position.z = -1;
+
+const mat = c => new T.MeshLambertMaterial({color:c});
+function caja(w,h,d,x,y,z,c){
+  const m = new T.Mesh(new T.BoxGeometry(w,h,d), mat(c));
+  m.position.set(x,y,z); scene.add(m); return m;
+}
+// Mapa: [x, z, ancho, fondo]
+const muros = [[0,-12,24,1],[0,12,24,1],[-12,0,1,24],[12,0,1,24],
+  [-5,-5,8,.6],[6,-3,.6,8],[-6,4,.6,7],[3,5,8,.6],[0,0,3,.6]];
+muros.forEach(m => caja(m[2],3,m[3],m[0],1.5,m[1],0x3b2a52));
+const piso = caja(24,.1,24,0,-.05,0,0x1c2a1e);
+const puerta = caja(2,2.6,.2,0,1.3,-11.4,0x8a2b2b);
+
+const llaves = [[-9,-9],[9,8],[-9,8]].map(p => {
+  const g = new T.Group(), m = new T.MeshBasicMaterial({color:0xffd23f});
+  const aro = new T.Mesh(new T.TorusGeometry(.12,.035,8,16), m);
+  const palo = new T.Mesh(new T.BoxGeometry(.05,.3,.05), m);
+  palo.position.y = -.24; g.add(aro, palo);
+  g.position.set(p[0],1.1,p[1]); scene.add(g); return g;
+});
+
+// Fantasma provisional: una paleta con ojos
+const fantasma = new T.Group();
+const brillo = c => new T.MeshBasicMaterial({color:c});
+[[.45,0xff5fa2],[.33,0xffffff],[.21,0xff5fa2],[.1,0xffffff]].forEach((a,i) => {
+  const d = new T.Mesh(new T.CircleGeometry(a[0],24), brillo(a[1]));
+  d.position.set(0,1.6,.01*i); fantasma.add(d);
+});
+[-.16,.16].forEach(x => {
+  const o = new T.Mesh(new T.SphereGeometry(.07,10,10), brillo(0x000000));
+  o.position.set(x,1.7,.08); fantasma.add(o);
+});
+const boca = new T.Mesh(new T.BoxGeometry(.3,.06,.04), brillo(0x000000));
+boca.position.set(0,1.44,.08); fantasma.add(boca);
+const palito = new T.Mesh(new T.BoxGeometry(.08,1.2,.04), brillo(0xdddddd));
+palito.position.y = .6; fantasma.add(palito);
+scene.add(fantasma);
+
+// Letrero frente a los ojos
+const lienzo = document.createElement('canvas'); lienzo.width = 1024; lienzo.height = 128;
+const tex = new T.CanvasTexture(lienzo); tex.minFilter = T.LinearFilter;
+const letrero = new T.Mesh(new T.PlaneGeometry(1.2,.15),
+  new T.MeshBasicMaterial({map:tex, transparent:true, depthTest:false, fog:false}));
+letrero.position.set(0,-.3,-1.2); letrero.renderOrder = 9; camera.add(letrero);
+let tiempoLetrero = 0;
+function avisar(texto, seg = 3){
+  const c = lienzo.getContext('2d');
+  c.clearRect(0,0,1024,128);
+  c.font = 'bold 60px sans-serif'; c.textAlign = 'center'; c.fillStyle = '#fff';
+  c.fillText(texto,512,85);
+  tex.needsUpdate = true; letrero.visible = true; tiempoLetrero = seg;
+}
+
+let audio;
+function tono(frec, dur, vol, tipo='sine'){
+  const o = audio.createOscillator(), g = audio.createGain();
+  o.type = tipo; o.frequency.value = frec;
+  g.gain.setValueAtTime(vol, audio.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + dur);
+  o.connect(g); g.connect(audio.destination); o.start(); o.stop(audio.currentTime + dur);
+}
+
+let juntadas, espera, fin, latido = 0, giroListo = true;
+const meta = new T.Vector3();
+const nuevaMeta = () => meta.set(Math.random()*20-10, 0, Math.random()*20-10);
+const cabeza = new T.Vector3(), mira = new T.Vector3(), lado = new T.Vector3();
+const arriba = new T.Vector3(0,1,0);
+
+function reiniciar(){
+  juntadas = 0; espera = 6; fin = 0;
+  rig.position.set(0,0,9); rig.rotation.y = 0;
+  fantasma.position.set(9,0,-9); nuevaMeta();
+  llaves.forEach(l => l.visible = true);
+  puerta.material.color.set(0x8a2b2b);
+  avisar('Busca las 3 llaves', 5);
+}
+
+const choca = (x,z) => muros.some(m =>
+  Math.abs(x-m[0]) < m[2]/2 + .25 && Math.abs(z-m[1]) < m[3]/2 + .25);
+
+// ¿Hay un muro entre el fantasma y el jugador?
+function tapado(a,b){
+  for (let i = 1; i < 30; i++){
+    const t = i/30, x = a.x+(b.x-a.x)*t, z = a.z+(b.z-a.z)*t;
+    if (muros.some(m => Math.abs(x-m[0]) < m[2]/2 && Math.abs(z-m[1]) < m[3]/2)) return true;
+  }
+  return false;
+}
+
+function mover(dt, xr){
+  for (const f of renderer.xr.getSession().inputSources){
+    if (!f.gamepad) continue;
+    const x = f.gamepad.axes[2] || 0, y = f.gamepad.axes[3] || 0;
+    if (f.handedness === 'left' && Math.hypot(x,y) > .15){
+      mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
+      lado.crossVectors(mira, arriba);
+      const dx = (lado.x*x - mira.x*y) * 2.8 * dt;
+      const dz = (lado.z*x - mira.z*y) * 2.8 * dt;
+      if (!choca(cabeza.x+dx, cabeza.z)){ rig.position.x += dx; cabeza.x += dx; }
+      if (!choca(cabeza.x, cabeza.z+dz)){ rig.position.z += dz; cabeza.z += dz; }
+    }
+    if (f.handedness === 'right'){
+      if (giroListo && Math.abs(x) > .7){
+        const a = x > 0 ? -Math.PI/6 : Math.PI/6;
+        const d = rig.position.clone().sub(cabeza).applyAxisAngle(arriba, a);
+        rig.position.copy(cabeza).add(d); rig.position.y = 0;
+        rig.rotation.y += a; giroListo = false;
+      }
+      if (Math.abs(x) < .3) giroListo = true;
+    }
+  }
+}
+
+const reloj = new T.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(reloj.getDelta(), .05);
+  if (!renderer.xr.isPresenting) return;
+  const xr = renderer.xr.getCamera(camera);
+  cabeza.setFromMatrixPosition(xr.matrixWorld);
+  if ((tiempoLetrero -= dt) < 0) letrero.visible = false;
+
+  if (fin > 0){
+    if ((fin -= dt) <= 0) reiniciar();
+  } else {
+    mover(dt, xr);
+    llaves.forEach(l => {
+      l.rotation.y += dt*2;
+      if (l.visible && Math.hypot(l.position.x-cabeza.x, l.position.z-cabeza.z) < .7){
+        l.visible = false; juntadas++; tono(880,.4,.3);
+        if (juntadas === 3){ puerta.material.color.set(0x2fbf71); avisar('¡Corre a la puerta!'); }
+        else avisar('Llaves: ' + juntadas + ' de 3');
+      }
+    });
+    if (Math.abs(cabeza.x) < 1.2 && cabeza.z < -10.7){
+      if (juntadas === 3){ fin = 6; avisar('¡Escaparon de Lollipop!', 6); tono(660,1.5,.3); }
+      else if (tiempoLetrero <= 0) avisar('Faltan llaves', 1.5);
+    }
+
+    const p = fantasma.position;
+    const dist = Math.hypot(cabeza.x-p.x, cabeza.z-p.z);
+    if ((espera -= dt) <= 0){
+      const caza = dist < 5 || (dist < 12 && !tapado(p, cabeza));
+      if (caza) meta.set(cabeza.x, 0, cabeza.z);
+      else if (p.distanceTo(meta) < .5) nuevaMeta();
+      const paso = (caza ? 1.9 + juntadas*.25 : 1.2) * dt;
+      const d = meta.clone().sub(p);
+      if (d.length() > .01) p.add(d.setLength(Math.min(paso, d.length())));
+      if (dist < .8){
+        mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
+        p.set(cabeza.x + mira.x*.7, cabeza.y - 1.6, cabeza.z + mira.z*.7);
+        fin = 2.5; avisar('¡TE ATRAPÓ!', 2.5);
+        tono(180,1.2,.5,'sawtooth'); tono(930,1.2,.3,'square');
+      }
+      if (dist < 8 && (latido -= dt) <= 0){ tono(55,.2,.6); latido = .25 + dist*.11; }
+    }
+  }
+  fantasma.rotation.y = Math.atan2(cabeza.x-fantasma.position.x, cabeza.z-fantasma.position.z);
+  renderer.render(scene, camera);
+});
+// Cada vez que entras a VR empieza la partida
+renderer.xr.addEventListener('sessionstart', reiniciar);
+
+document.getElementById('entrar').onclick = async () => {
+  if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-vr'))){
+    estado.textContent = 'Aquí no hay VR. Abre este enlace en el navegador del Quest.';
+    return;
+  }
+  audio = audio || new AudioContext();
+  const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
+  await renderer.xr.setSession(s);
+};
+</script>
+</body>
+</html>
