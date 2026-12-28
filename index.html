@@ -287,6 +287,7 @@ const toca = p => p.y < .25 || muros.some(m =>
   Math.abs(p.x-m[0]) < m[2]/2 + .2 && Math.abs(p.z-m[1]) < m[3]/2 + .2);
 function impulsar(dt){
   const empuje = new T.Vector3(); let n = 0;
+  const frente = new T.Vector3(0,0,-1).transformDirection(renderer.xr.getCamera(camera).matrixWorld).setY(0).normalize();
   if (calibrar > 0 && (calibrar -= dt) <= 0){
     // Deja tus ojos a 90 cm del piso, seas alto o bajito, parado o sentado
     const nuevo = .9 - (cabeza.y - rig.position.y);
@@ -303,16 +304,21 @@ function impulsar(dt){
     const p = off.clone().add(rig.position);
     if (h.antes) p.y -= .06; // Cuesta un poco soltarse, para no temblar
     if (h.g.visible && toca(p)){
-      if (h.antes){ empuje.add(h.antes.clone().sub(off)); n++; }
+      if (h.antes){
+        const d = h.antes.clone().sub(off).setY(0);
+        if (d.dot(frente) < 0) d.multiplyScalar(.2); // Regresar el brazo casi no te frena
+        if (d.lengthSq() > empuje.lengthSq()) empuje.copy(d);
+        n++;
+      }
       h.antes = off;
     } else h.antes = null;
   });
   // Altura fija: nunca subes ni bajas, así las manos siempre alcanzan el piso
-  if (n){
-    empuje.divideScalar(n).setY(0).multiplyScalar(1.15).clampLength(0, .1);
-    vel.copy(empuje).divideScalar(dt).clampLength(0, 4);
+  const meta = empuje.multiplyScalar(1.6).clampLength(0, .15).divideScalar(dt).clampLength(0, 5.5);
+  if (n && meta.length() > vel.length()*.8){
+    vel.lerp(meta, .6);
   } else {
-    vel.multiplyScalar(Math.pow(.0002, dt)); // Mucha fricción: nada de hielo
+    vel.multiplyScalar(Math.pow(.03, dt)); // Un poco de impulso, sin hielo
     if (vel.length() < .15) vel.set(0,0,0);
   }
   const dx = vel.x*dt, dz = vel.z*dt;
