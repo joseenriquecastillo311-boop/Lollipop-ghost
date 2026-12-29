@@ -340,6 +340,11 @@ const patas = [-1,1].map(l => {
   return g;
 });
 scene.add(fantasma);
+function pivote(padre, x,y,z, lista){
+  const g = new T.Group(), dentroG = new T.Group();
+  g.position.set(x,y,z); dentroG.position.set(-x,-y,-z); g.add(dentroG); padre.add(g); lista.push(g); return dentroG;
+}
+const brazosM = [], brazosS = [], pies = [];
 const gorila = new T.Group();
 [...fantasma.children].forEach(c => gorila.add(c));
 
@@ -358,14 +363,18 @@ bola(.23, pelonegro, 0,1.9,-.02, 1,1,1, maestra);
 [-.07,.07].forEach(x => bola(.008, brillo(0xffffff), x,1.85,.247, 1,1,1, maestra));
 bola(.06, new T.MeshBasicMaterial({color:0x1a0303}), 0,1.69,.21, 1,.5,.5, maestra);
 [-1,1].forEach(l => {
-  cono([l*.22,1.5,0], [l*.45,1.05,.15], .08,.06, tela, maestra);
-  cono([l*.45,1.05,.15], [l*.45,.85,.4], .055,.045, cara, maestra);
+  const br = pivote(maestra, l*.22,1.5,0, brazosM);
+  cono([l*.22,1.5,0], [l*.45,1.05,.15], .08,.06, tela, br);
+  cono([l*.45,1.05,.15], [l*.45,.85,.4], .055,.045, cara, br);
   for (let i = 0; i < 5; i++){
     const x = l*.45 + (i-2)*.045, b = [x + (i-2)*.045, .5, .55];
-    cono([x,.85,.4], b, .018,.018, roca(0xffc400), maestra);
-    cono(b, [b[0]+(i-2)*.008, .42, .58], .018,0, roca(0x2a1a10), maestra);
+    cono([x,.85,.4], b, .018,.018, roca(0xffc400), br);
+    cono(b, [b[0]+(i-2)*.008, .42, .58], .018,0, roca(0x2a1a10), br);
   }
 });
+
+[-1,1].forEach(l => { const g = new T.Group(); maestra.add(g); pies.push(g);
+  pieza(g, .13,.09,.26, l*.17,.05,.32, 0x111111); });
 
 // Soldado: alto, casco, traje de camuflaje y machete
 const soldado = new T.Group();
@@ -384,12 +393,13 @@ bola(.19, cara, 0,2.04,0, 1,1.15,1, soldado);
 bola(.24, verde, 0,2.15,0, 1.05,.75,1.1, soldado);            // Casco
 [-.07,.07].forEach(x => bola(.025, brillo(0xff2020), x,2.04,.18, 1.3,.7,.5, soldado));
 [-1,1].forEach(l => {
-  cono([l*.36,1.72,0], [l*.52,1.3,.08], .11,.09, camu, soldado);
-  cono([l*.52,1.3,.08], [l*.5,1.05,.38], .08,.065, camu, soldado);
-  bola(.075, negro, l*.5,1.04,.4, 1,1,1, soldado);
+  const br = pivote(soldado, l*.36,1.72,0, brazosS);
+  cono([l*.36,1.72,0], [l*.52,1.3,.08], .11,.09, camu, br);
+  cono([l*.52,1.3,.08], [l*.5,1.05,.38], .08,.065, camu, br);
+  bola(.075, negro, l*.5,1.04,.4, 1,1,1, br);
 });
-cono([.5,.98,.38], [.5,1.14,.43], .03,.03, negro, soldado);   // Mango
-const hoja_m = pieza(soldado, .025,.85,.13, .5,1.55,.55, 0xb8c0c8);
+cono([.5,.98,.38], [.5,1.14,.43], .03,.03, negro, brazosS[1].children[0]);   // Mango
+const hoja_m = pieza(brazosS[1].children[0], .025,.85,.13, .5,1.55,.55, 0xb8c0c8);
 hoja_m.rotation.x = .3;
 fantasma.add(gorila, maestra, soldado);
 
@@ -452,7 +462,7 @@ const cabeza = new T.Vector3(), mira = new T.Vector3(), lado = new T.Vector3();
 const arriba = new T.Vector3(0,1,0);
 
 function reiniciar(){
-  juntadas = 0; espera = 6; fin = 0;
+  juntadas = 0; espera = 6; fin = 0; curar();
   rig.position.set(cfg.jugador[0],SUELO,cfg.jugador[1]); vel.set(0,0,0); calibrar = .6; manos.forEach(h => h.antes = null); rig.rotation.y = 0;
   fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); nuevaMeta();
   llaves.forEach(l => l.visible = true);
@@ -1023,10 +1033,69 @@ function objetivo(){
   return t;
 }
 function reaparecer(){
+  curar();
   rig.position.set(cfg.jugador[0], SUELO, cfg.jugador[1]); vel.set(0,0,0); calibrar = .6;
   manos.forEach(h => h.antes = null);
   if (esAnfitrion){ fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); espera = 4; }
   else enviar({t:'atrapado', m:mapa});
+}
+
+// ---------- Vida, ataques y animaciones ----------
+let vida = 100, atk = 0, recarga = 0, sinDano = 0, golpeado = false, paso_ = 0, vidaPintada = -1, andar = 0;
+const antesPos = new T.Vector3();
+const hojaV = document.createElement('canvas'); hojaV.width = 512; hojaV.height = 56;
+const texV = new T.CanvasTexture(hojaV); texV.minFilter = T.LinearFilter;
+function placa(w,h,mt,y,z){
+  const m = new T.Mesh(new T.PlaneGeometry(w,h), new T.MeshBasicMaterial(Object.assign(
+    {transparent:true, depthTest:false, fog:false}, mt)));
+  m.position.set(0,y,z); m.renderOrder = 7; camera.add(m); return m;
+}
+const barra = placa(.5,.055,{map:texV}, .27,-1.2), rojoP = placa(3,3,{color:0xaa0000, opacity:0}, 0,-.6);
+function curar(){ vida = 100; atk = recarga = 0; rojoP.material.opacity = 0; }
+function atacar(dt, dist, p){
+  recarga -= dt; sinDano += dt;
+  if (sinDano > 6) vida = Math.min(100, vida + 8*dt); // Te curas si escapas
+  if (atk <= 0 && recarga <= 0 && dist < 1.5 && cabeza.y < 2.4 && !tapado(p, cabeza)){
+    atk = .8; golpeado = false; tono(110,.5,.4,'sawtooth'); // Aviso: ¡aléjate!
+  }
+  if (atk > 0 && atk < .35 && !golpeado){
+    golpeado = true; recarga = 1.3;
+    if (dist < 1.7 && !tapado(p, cabeza)){
+      vida = Math.max(0, vida - 34); sinDano = 0; rojoP.material.opacity = .55; tono(70,.4,.7,'square');
+    }
+  }
+}
+function animar(dt){
+  atk -= dt; rojoP.material.opacity = Math.max(0, rojoP.material.opacity - dt*.9);
+  const p = fantasma.position, v = Math.min(5, Math.hypot(p.x-antesPos.x, p.z-antesPos.z) / (dt || 1));
+  antesPos.copy(p);
+  andar += ((v > .2 ? 1 : 0) - andar) * Math.min(1, dt*8);
+  paso_ += dt * (v > 1.5 ? 12 : 6);
+  const corre = v > 1.5, a = andar * (corre ? .8 : .4);
+  // Golpe: levanta los brazos y los deja caer
+  const t = atk > 0 ? 1 - atk/.8 : 0;
+  const golpe = atk <= 0 ? 0 : t < .55 ? -2.4*t/.55 : -2.4 + 2*(t-.55)/.45;
+  [patas, brazosM, brazosS].forEach(par => par.forEach((g,i) =>
+    g.rotation.x = atk > 0 ? golpe : Math.sin(paso_ + i*Math.PI)*a));
+  piernas.forEach((g,i) => g.rotation.x = Math.sin(paso_ + i*Math.PI + Math.PI)*a);
+  pies.forEach((g,i) => g.position.z = Math.sin(paso_ + i*Math.PI)*a*.35);
+  [gorila, maestra, soldado].forEach(m => {
+    m.position.y = Math.abs(Math.sin(paso_))*a*.14;
+    m.rotation.x = andar*(corre ? .22 : .05) + (atk > 0 && t > .55 ? .2 : 0);
+    m.rotation.z = Math.sin(paso_)*a*.08;
+  });
+  const ahora = performance.now();
+  craneo.rotation.z = Math.sin(ahora/900)*.2 + (Math.random() < .02 ? .35 : 0);
+  fantasma.scale.y = 1 + Math.sin(ahora/350)*.018;
+  barra.visible = mapa < 3;
+  const n = Math.ceil(vida);
+  if (n !== vidaPintada){
+    vidaPintada = n; const c = hojaV.getContext('2d'); c.clearRect(0,0,512,56);
+    c.fillStyle = '#220808'; c.fillRect(0,0,512,56);
+    c.fillStyle = n > 60 ? '#35d060' : n > 30 ? '#ffc400' : '#ff3030'; c.fillRect(4,4,504*n/100,48);
+    c.font = 'bold 36px sans-serif'; c.textAlign = 'center'; c.fillStyle = '#fff'; c.fillText('Vida ' + n,256,41);
+    texV.needsUpdate = true;
+  }
 }
 
 const reloj = new T.Clock();
@@ -1045,11 +1114,6 @@ renderer.setAnimationLoop(() => {
     mover(dt, xr);
     impulsar(dt);
     antorchas.forEach(l => l.intensity = 1 + Math.random()*.25);
-    patas.forEach((g,i) => g.rotation.z = Math.sin(performance.now()/90 + i*2)*.18);
-    const ahora = performance.now();
-    craneo.rotation.z = Math.sin(ahora/900)*.2 + (Math.random() < .02 ? .35 : 0); // Tics
-    piernas.forEach((g,i) => g.rotation.x = Math.sin(ahora/180 + i*Math.PI)*.35);
-    fantasma.scale.y = 1 + Math.sin(ahora/350)*.018; // Respira
     admin();
     llaves.forEach(l => {
       l.rotation.y += dt*2;
@@ -1077,16 +1141,17 @@ renderer.setAnimationLoop(() => {
       const d = siguientePunto(p, meta).clone().sub(p); d.y = 0;
       if (d.length() < .05){ if (!caza) nuevaMeta(); }
       else {
-        d.setLength(Math.min(paso, d.length()));
+        d.setLength(Math.min(paso, d.length(), caza ? Math.max(0, lejos - 1) : paso));
         const atorado = dentro(p.x, p.z, .4); // Si quedó dentro de una pared, que salga
         if (atorado || !dentro(p.x+d.x, p.z, .4)) p.x += d.x;
         if (atorado || !dentro(p.x, p.z+d.z, .4)) p.z += d.z;
       }
       }
-      if (dist < .8 && cabeza.y < 2.4 && !tapado(p, cabeza)){
+      atacar(dt, dist, p);
+      if (vida <= 0){
         mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
         p.set(cabeza.x + mira.x*.7, cabeza.y - 1.6, cabeza.z + mira.z*.7);
-        fin = 2.5; avisar('¡TE ATRAPÓ!', 2.5);
+        fin = 2.5; avisar('¡TE DERROTÓ!', 2.5);
         tono(180,1.2,.5,'sawtooth'); tono(930,1.2,.3,'square');
       }
       if (fin <= 0) cajita(dt, dist);
@@ -1094,6 +1159,7 @@ renderer.setAnimationLoop(() => {
     }
   }
   reflejo(dt, xr);
+  animar(dt);
   sincronizar(dt, xr);
   fantasma.rotation.y = Math.atan2(cabeza.x-fantasma.position.x, cabeza.z-fantasma.position.z);
   renderer.render(scene, camera);
