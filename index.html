@@ -894,9 +894,28 @@ const otros = new Map();
 const enRed = () => conexiones.length > 0;
 const invitado = () => enRed() && !esAnfitrion;
 const enviar = (d, menos) => conexiones.forEach(c => { if (c !== menos && c.open) c.send(d); });
+let nombreSala = '', fallo = '';
+// Letrero fijo arriba: dice si de verdad están conectados
+const hojaRed = document.createElement('canvas'); hojaRed.width = 1024; hojaRed.height = 96;
+const texRed = new T.CanvasTexture(hojaRed); texRed.minFilter = T.LinearFilter;
+const cartelRed = new T.Mesh(new T.PlaneGeometry(.8,.075),
+  new T.MeshBasicMaterial({map:texRed, transparent:true, depthTest:false, fog:false}));
+cartelRed.position.set(0,.34,-1.2); cartelRed.renderOrder = 9; camera.add(cartelRed);
+function pintarRed(){
+  const c = hojaRed.getContext('2d'); c.clearRect(0,0,1024,96);
+  c.font = 'bold 48px sans-serif'; c.textAlign = 'center';
+  const texto = !nombreSala ? 'Sin sala: juegas solo' : fallo ? 'Sala ' + nombreSala + ': ' + fallo :
+    enRed() ? 'Sala ' + nombreSala + ': ' + (otros.size + 1) + ' jugadores' : 'Sala ' + nombreSala + ': esperando...';
+  c.fillStyle = fallo ? '#ff6b6b' : enRed() ? '#6bff8a' : '#ffd23f';
+  c.fillText(texto,512,62,1000); texRed.needsUpdate = true;
+}
+setInterval(pintarRed, 1000); pintarRed();
 function conectar(codigo){
-  if (!codigo || peer || typeof Peer === 'undefined') return;
-  const sala = 'escapa-lollipop-' + codigo.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+  if (!codigo || peer) return;
+  nombreSala = codigo.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+  if (typeof Peer === 'undefined'){ fallo = 'no cargó el servicio'; return pintarRed(); }
+  pintarRed();
+  const sala = 'escapa-lollipop-' + nombreSala;
   peer = new Peer(sala);
   peer.on('open', () => { if (peer.id === sala) esAnfitrion = true; });
   peer.on('connection', c => {
@@ -904,14 +923,15 @@ function conectar(codigo){
     preparar(c);
   });
   peer.on('error', e => {
-    if (e.type !== 'unavailable-id') return avisar('Sin conexión a la sala');
+    if (e.type !== 'unavailable-id'){ fallo = 'error ' + e.type; return; }
     peer = new Peer(); // La sala ya existe: me uno
-    peer.on('open', id => { miId = id; preparar(peer.connect(sala)); });
-    peer.on('error', () => avisar('No pude entrar a la sala'));
+    peer.on('open', id => { miId = id; preparar(peer.connect(sala));
+      setTimeout(() => { if (!enRed()) fallo = 'no responde, usen otro código'; }, 15000); });
+    peer.on('error', e => { fallo = 'error ' + e.type; });
   });
 }
 function preparar(c){
-  c.on('open', () => { conexiones.push(c); avisar('¡Jugador conectado!'); mandarMapa(c); });
+  c.on('open', () => { conexiones.push(c); fallo = ''; avisar('¡Jugador conectado!'); mandarMapa(c); });
   c.on('data', d => recibir(d, c));
   c.on('close', () => {
     conexiones = conexiones.filter(x => x !== c);
