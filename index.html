@@ -14,10 +14,12 @@ canvas{position:fixed;left:-9999px}
 <body>
 <h1>Escapa de Lollipop</h1>
 <p>Elige un mapa, junta los objetos y corre a la puerta.<br>Impúlsate con las manos contra el piso y las paredes. Palanca derecha: girar.</p>
+<input id="sala" placeholder="Código de sala (vacío = solo)" style="padding:12px;border-radius:20px;border:0;margin-bottom:12px;text-align:center"><br>
 <input id="clave" type="password" placeholder="Clave de modelador (opcional)" style="padding:12px;border-radius:20px;border:0;margin-bottom:12px;text-align:center"><br>
 <button id="entrar">Entrar en VR</button>
 <p id="estado"></p>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
 const T = THREE, estado = document.getElementById('estado');
 const scene = new T.Scene();
@@ -162,7 +164,7 @@ function cargar(n){
   mallas.splice(0).forEach(m => scene.remove(m)); muros.length = 0;
   antorchas.splice(0).forEach(l => scene.remove(l, l.userData.f));
   deco.remove(...deco.children);
-  cfg = leer();
+  cfg = cfgRed || leer();
   scene.background.set(tema().fondo); scene.fog.color.set(tema().fondo);
   const lado = n === 3 ? 12 : n === 4 ? 8 : 36, h = lado/2;
   (n === 3 ? [[0,-6,12,1],[-6,4,1,20],[6,4,1,20],[-3.5,6,5,.5],[3.5,6,5,.5],[-4,14,4,1],[4,14,4,1]]
@@ -695,7 +697,7 @@ function elegirMapa(dt){
   });
   if (elegidoMapa < 0) return;
   const antesN = Math.floor(cuenta); cuenta -= dt; const n = Math.floor(cuenta);
-  if (cuenta < 1){ cargar(elegidoMapa); reiniciar(); }
+  if (cuenta < 1){ const n2 = elegidoMapa; elegidoMapa = -1; irMapa(n2); }
   else if (n !== antesN){ avisar(temas[elegidoMapa].nombre + ' en ' + n, 1.2); tono(n < 4 ? 880 : 520, .15, .3); }
 }
 
@@ -703,7 +705,7 @@ function elegirMapa(dt){
 const cerca = (x,y,z, d=.5) => manos.some(h => h.g.visible &&
   h.bolita.getWorldPosition(new T.Vector3()).distanceTo(new T.Vector3(x,y,z)) < d);
 function inicio(){
-  if (Math.hypot(cabeza.x+1.2, cabeza.z+2) < .95 || cerca(-1.2,.9,-2)){ tono(880,.3,.3); cargar(3); reiniciar(); }
+  if (Math.hypot(cabeza.x+1.2, cabeza.z+2) < .95 || cerca(-1.2,.9,-2)){ tono(880,.3,.3); cargar(3); reiniciar(); if (invitado()) enviar({t:'hola'}); }
   else if (cerca(1.2,.9,-2)) renderer.xr.getSession().end();
 }
 const bolaC = (g, rad, color, x,y,z, sx=1,sy=1,sz=1) => {
@@ -884,6 +886,129 @@ function reflejo(dt, xr){
     o.scale.setScalar(.6 + Math.abs(Math.sin(performance.now()/200 + o.userData.brillo))); });
 }
 
+// ---------- Multijugador (hasta 4) ----------
+// El primero que usa un código crea la sala; los demás se unen con el mismo
+let peer = null, esAnfitrion = false, conexiones = [], miId = 'anfitrion';
+let cfgRed = null, redFantasma = null, reloj_red = 0;
+const otros = new Map();
+const enRed = () => conexiones.length > 0;
+const invitado = () => enRed() && !esAnfitrion;
+const enviar = (d, menos) => conexiones.forEach(c => { if (c !== menos && c.open) c.send(d); });
+function conectar(codigo){
+  if (!codigo || peer || typeof Peer === 'undefined') return;
+  const sala = 'escapa-lollipop-' + codigo.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+  peer = new Peer(sala);
+  peer.on('open', () => { if (peer.id === sala) esAnfitrion = true; });
+  peer.on('connection', c => {
+    if (conexiones.length >= 3) return c.on('open', () => c.close());
+    preparar(c);
+  });
+  peer.on('error', e => {
+    if (e.type !== 'unavailable-id') return avisar('Sin conexión a la sala');
+    peer = new Peer(); // La sala ya existe: me uno
+    peer.on('open', id => { miId = id; preparar(peer.connect(sala)); });
+    peer.on('error', () => avisar('No pude entrar a la sala'));
+  });
+}
+function preparar(c){
+  c.on('open', () => { conexiones.push(c); avisar('¡Jugador conectado!'); mandarMapa(c); });
+  c.on('data', d => recibir(d, c));
+  c.on('close', () => {
+    conexiones = conexiones.filter(x => x !== c);
+    if (esAnfitrion) quitar(c.peer); else [...otros.keys()].forEach(quitar);
+    avisar('Un jugador salió');
+  });
+}
+function mandarMapa(c){
+  if (esAnfitrion && mapa < 3) c.send({t:'mapa', n:mapa, cfg, tomadas:llaves.map(l => !l.visible)});
+}
+function irMapa(n){
+  if (invitado()) return enviar({t:'pedir', n});
+  cargar(n); reiniciar();
+  if (enRed()) enviar({t:'mapa', n, cfg, tomadas:[]});
+}
+function tomarLlave(i){
+  const l = llaves[i]; if (!l || !l.visible) return;
+  l.visible = false; juntadas++; tono(880,.4,.3);
+  if (juntadas === llaves.length){ puerta.material.color.set(0x2fbf71); avisar('¡Corre a la puerta!'); }
+  else avisar(tema().objeto + ': ' + juntadas + ' de ' + llaves.length);
+}
+function ganar(){ fin = 6; volver = true; avisar('¡Escaparon! Volviendo a la sala', 6); tono(660,1.5,.3); }
+function recibir(d, c){
+  if (esAnfitrion) enviar(d.t === 'p' ? Object.assign(d, {id:c.peer}) : d, c);
+  if (d.t === 'p') ver(d);
+  if (d.t === 'pedir' && esAnfitrion) irMapa(d.n);
+  if (d.t === 'hola' && esAnfitrion) mandarMapa(c);
+  if (d.t === 'mapa' && !esAnfitrion){
+    cfgRed = d.cfg; cargar(d.n); cfgRed = null; reiniciar();
+    d.tomadas.forEach((si,i) => { if (si) tomarLlave(i); });
+  }
+  if (d.t === 'llave' && d.m === mapa) tomarLlave(d.i);
+  if (d.t === 'gano' && d.m === mapa && fin <= 0) ganar();
+  if (d.t === 'atrapado' && esAnfitrion && d.m === mapa){
+    fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); espera = 4; }
+}
+function quitar(id){ const a = otros.get(id); if (a){ scene.remove(a.g); otros.delete(id); } }
+// Robot de los demás jugadores
+function armarOtro(look){
+  const g = new T.Group(), mio = metalR.clone(); mio.color.set(0xcfcfcf);
+  const base = o => { const n = o.clone();
+    n.children.filter(x => x.userData.cosmetico).forEach(x => n.remove(x));
+    n.traverse(x => { if (x.material === metalR) x.material = mio; }); return n; };
+  const cabezaO = base(rCabeza), cuerpo = base(rCuerpo);
+  const manosO = [0,1].map(() => new T.Mesh(new T.SphereGeometry(.07,16,12), mio));
+  const brazos = [0,1].map(() => new T.Mesh(new T.CylinderGeometry(.035,.045,1,12), mio));
+  catalogo.forEach(c => {
+    if (look[c[1]] !== c[0]) return;
+    if (c[1] === 'color') return mio.color.set(c[3]);
+    const item = new T.Group(); c[2](item);
+    if (c[1] === 'traje'){ cuerpo.add(item); if (c[4]){ const casco = new T.Group(); c[4](casco); cabezaO.add(casco); } }
+    else (c[1] === 'mano' ? manosO[0] : cabezaO).add(item);
+  });
+  g.add(cabezaO, cuerpo, ...manosO, ...brazos); scene.add(g);
+  return {g, cabezaO, cuerpo, manosO, brazos};
+}
+function ver(d){
+  const firma = JSON.stringify(d.look);
+  let a = otros.get(d.id);
+  if (!a || a.firma !== firma){ quitar(d.id); a = armarOtro(d.look); a.firma = firma; otros.set(d.id, a); }
+  a.mapa = d.m; a.g.visible = d.m === mapa;
+  a.pos = new T.Vector3(...d.c);
+  a.cabezaO.position.copy(a.pos); a.cabezaO.quaternion.set(...d.q);
+  const yaw = new T.Euler().setFromQuaternion(a.cabezaO.quaternion, 'YXZ').y;
+  a.cuerpo.position.copy(a.pos); a.cuerpo.rotation.set(0,yaw,0);
+  d.h.forEach((h,i) => {
+    a.manosO[i].position.set(...h);
+    const hombro = new T.Vector3(i ? .2 : -.2, -.25, 0).applyAxisAngle(arriba, yaw).add(a.pos);
+    const v = a.manosO[i].position.clone().sub(hombro);
+    a.brazos[i].position.copy(hombro).addScaledVector(v, .5);
+    a.brazos[i].scale.y = v.length(); a.brazos[i].quaternion.setFromUnitVectors(arriba, v.normalize());
+  });
+  if (d.f && !esAnfitrion) redFantasma = {m:d.m, p:d.f};
+}
+function sincronizar(dt, xr){
+  if (!enRed() || (reloj_red -= dt) > 0) return;
+  reloj_red = .06;
+  const q = new T.Quaternion().setFromRotationMatrix(xr.matrixWorld);
+  enviar({t:'p', id:miId, m:mapa, c:cabeza.toArray(), q:q.toArray(),
+    h:manos.map(h => h.bolita.getWorldPosition(new T.Vector3()).toArray()),
+    look:Object.assign({}, puesto, esDueno ? {} : {traje:puesto.traje === 'Traje dorado' ? null : puesto.traje}),
+    f:esAnfitrion && mapa < 3 ? fantasma.position.toArray() : null});
+}
+// El monstruo persigue al jugador más cercano
+function objetivo(){
+  let t = cabeza, d = fantasma.position.distanceTo(cabeza);
+  otros.forEach(a => { if (a.mapa === mapa && a.pos.distanceTo(fantasma.position) < d){
+    t = a.pos; d = a.pos.distanceTo(fantasma.position); } });
+  return t;
+}
+function reaparecer(){
+  rig.position.set(cfg.jugador[0], SUELO, cfg.jugador[1]); vel.set(0,0,0); calibrar = .6;
+  manos.forEach(h => h.antes = null);
+  if (esAnfitrion){ fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); espera = 4; }
+  else enviar({t:'atrapado', m:mapa});
+}
+
 const reloj = new T.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), .05);
@@ -893,7 +1018,9 @@ renderer.setAnimationLoop(() => {
   if ((tiempoLetrero -= dt) < 0) letrero.visible = false;
 
   if (fin > 0){
-    if ((fin -= dt) <= 0){ if (volver) cargar(3); reiniciar(); }
+    if ((fin -= dt) <= 0){
+      if (volver){ cargar(3); reiniciar(); } else if (enRed()) reaparecer(); else reiniciar();
+    }
   } else {
     mover(dt, xr);
     impulsar(dt);
@@ -907,23 +1034,24 @@ renderer.setAnimationLoop(() => {
     llaves.forEach(l => {
       l.rotation.y += dt*2;
       if (l.visible && Math.hypot(l.position.x-cabeza.x, l.position.z-cabeza.z) < .7){
-        l.visible = false; juntadas++; tono(880,.4,.3);
-        if (juntadas === llaves.length){ puerta.material.color.set(0x2fbf71); avisar('¡Corre a la puerta!'); }
-        else avisar(tema().objeto + ': ' + juntadas + ' de ' + llaves.length);
+        const k = llaves.indexOf(l); tomarLlave(k); enviar({t:'llave', i:k, m:mapa});
       }
     });
     if (mapa === 3){ elegirMapa(dt); tienda(); }
     if (mapa === 4) inicio();
     if (mapa < 3 && Math.abs(cabeza.x) < 1.2 && cabeza.z < -16.6){
-      if (juntadas === llaves.length){ fin = 6; volver = true; avisar('¡Escapaste! Volviendo a la sala', 6); tono(660,1.5,.3); }
+      if (juntadas === llaves.length){ ganar(); enviar({t:'gano', m:mapa}); }
       else if (tiempoLetrero <= 0) avisar('Faltan ' + tema().objeto, 1.5);
     }
 
     const p = fantasma.position;
+    if (invitado() && redFantasma && redFantasma.m === mapa) p.set(...redFantasma.p);
     const dist = Math.hypot(cabeza.x-p.x, cabeza.z-p.z);
     if (mapa < 3 && !panel.visible && (espera -= dt) <= 0){
-      const caza = dist < 5 || (dist < 12 && !tapado(p, cabeza));
-      if (caza) meta.set(cabeza.x, 0, cabeza.z);
+      if (!invitado()){
+      const t = objetivo(), lejos = p.distanceTo(t);
+      const caza = lejos < 5 || (lejos < 12 && !tapado(p, t));
+      if (caza) meta.set(t.x, 0, t.z);
       else if (p.distanceTo(meta) < .5) nuevaMeta();
       const paso = (caza ? 1.9 + Math.min(juntadas,4)*.25 : 1.2) * cfg.vel * dt;
       const d = siguientePunto(p, meta).clone().sub(p); d.y = 0;
@@ -933,6 +1061,7 @@ renderer.setAnimationLoop(() => {
         const atorado = dentro(p.x, p.z, .4); // Si quedó dentro de una pared, que salga
         if (atorado || !dentro(p.x+d.x, p.z, .4)) p.x += d.x;
         if (atorado || !dentro(p.x, p.z+d.z, .4)) p.z += d.z;
+      }
       }
       if (dist < .8 && cabeza.y < 2.4 && !tapado(p, cabeza)){
         mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
@@ -945,6 +1074,7 @@ renderer.setAnimationLoop(() => {
     }
   }
   reflejo(dt, xr);
+  sincronizar(dt, xr);
   fantasma.rotation.y = Math.atan2(cabeza.x-fantasma.position.x, cabeza.z-fantasma.position.z);
   renderer.render(scene, camera);
 });
@@ -952,6 +1082,7 @@ renderer.setAnimationLoop(() => {
 renderer.xr.addEventListener('sessionstart', () => { cargar(4); reiniciar(); });
 
 document.getElementById('entrar').onclick = async () => {
+  const codigo = document.getElementById('sala')?.value;
   if (document.getElementById('clave')?.value === CLAVE){
     esDueno = true; try { localStorage.setItem('dueno','1'); } catch(e){}
     vestir();
@@ -961,6 +1092,7 @@ document.getElementById('entrar').onclick = async () => {
     return;
   }
   audio = audio || new AudioContext();
+  conectar(codigo);
   const s = await navigator.xr.requestSession('immersive-vr', {optionalFeatures:['local-floor']});
   await renderer.xr.setSession(s);
 };
