@@ -617,13 +617,12 @@ const manos = [0,1].map(i => {
     trozo(redondo(.014,.016,.035,.012), metal, x,-.008,-.115).rotation.x = -.4;
   });
   trozo(redondo(.018,.02,.055,.012), metal, i ? -.058 : .058, -.005,-.025).rotation.y = i ? .6 : -.6;
-  return {g, bolita, antes:null};
+  const brazo = new T.Mesh(new T.CylinderGeometry(.032,.045,1,16), metalR); rig.add(brazo);
+  return {g, bolita, brazo, antes:null};
 });
 const toca = p => p.y < .25 || muros.some(m =>
   Math.abs(p.x-m[0]) < m[2]/2 + .2 && Math.abs(p.z-m[1]) < m[3]/2 + .2);
 function impulsar(dt){
-  const empuje = new T.Vector3(); let n = 0;
-  const frente = new T.Vector3(0,0,-1).transformDirection(renderer.xr.getCamera(camera).matrixWorld).setY(0).normalize();
   if (calibrar > 0 && (calibrar -= dt) <= 0){
     // Deja tus ojos a 90 cm del piso, seas alto o bajito, parado o sentado
     const nuevo = .9 - (cabeza.y - rig.position.y);
@@ -631,36 +630,61 @@ function impulsar(dt){
     manos.forEach(h => h.antes = null);
   }
   const cabezaLocal = cabeza.clone().sub(rig.position).applyAxisAngle(arriba, -rig.rotation.y);
-  manos.forEach(h => {
+  const empuje = new T.Vector3(); let n = 0, subir = 0, trepa = null;
+  const frente = new T.Vector3(0,0,-1).transformDirection(renderer.xr.getCamera(camera).matrixWorld).setY(0).normalize();
+  manos.forEach((h,i) => {
     h.bolita.visible = h.g.visible; h.bolita.quaternion.copy(h.g.quaternion);
     h.bolita.position.copy(h.g.position).sub(cabezaLocal).multiplyScalar(LARGO).add(cabezaLocal);
-    if (h.bolita.position.y + rig.position.y < .06) h.bolita.position.y = .06 - rig.position.y;
-    const off = h.g.position.clone().sub(cabezaLocal).multiplyScalar(LARGO).add(cabezaLocal)
-      .applyAxisAngle(arriba, rig.rotation.y);
+    const off = h.bolita.position.clone().applyAxisAngle(arriba, rig.rotation.y);
     const p = off.clone().add(rig.position);
-    if (h.antes) p.y -= .06; // Cuesta un poco soltarse, para no temblar
-    if (h.g.visible && toca(p)){
+    const piso = p.y < (h.antes ? .16 : .1);
+    const pared = dentro(p.x, p.z, h.antes ? .22 : .15);
+    if (h.g.visible && (piso || pared)){
       if (h.antes){
-        const d = h.antes.clone().sub(off).setY(0);
-        if (d.dot(frente) < 0) d.multiplyScalar(.2); // Regresar el brazo casi no te frena
+        const d = h.antes.clone().sub(off);
+        if (pared) trepa = d.y;               // Agarrado a la pared: subes jalando
+        d.y = 0;
+        if (d.dot(frente) < 0) d.multiplyScalar(.35);
         if (d.lengthSq() > empuje.lengthSq()) empuje.copy(d);
         n++;
       }
       h.antes = off;
     } else h.antes = null;
+    if (h.g.visible) subir = Math.max(subir, .1 - p.y); // La mano no atraviesa el piso
+    if (p.y < .06) h.bolita.position.y = .06 - rig.position.y;
+    // Brazo del hombro a la mano
+    const hombro = new T.Vector3(i ? .2 : -.2, -.25, 0)
+      .applyAxisAngle(arriba, Math.atan2(-frente.x, -frente.z) - rig.rotation.y).add(cabezaLocal);
+    const d = h.bolita.position.clone().sub(hombro);
+    h.brazo.visible = h.g.visible; h.brazo.position.copy(hombro).addScaledVector(d, .5);
+    h.brazo.scale.y = d.length(); h.brazo.quaternion.setFromUnitVectors(arriba, d.normalize());
   });
-  // Altura fija: nunca subes ni bajas, así las manos siempre alcanzan el piso
-  const meta = empuje.multiplyScalar(1.6).clampLength(0, .15).divideScalar(dt).clampLength(0, 5.5);
-  if (n && meta.length() > vel.length()*.8){
-    vel.lerp(meta, .6);
+
+  let dx, dz, dy;
+  if (n){
+    empuje.multiplyScalar(1.25).clampLength(0, .2);
+    dx = empuje.x; dz = empuje.z;
+    vel.x += (dx/dt - vel.x)*.6; vel.z += (dz/dt - vel.z)*.6;
   } else {
-    vel.multiplyScalar(Math.pow(.03, dt)); // Un poco de impulso, sin hielo
-    if (vel.length() < .15) vel.set(0,0,0);
+    const roce = Math.pow(rig.position.y <= SUELO + .02 ? .04 : .6, dt); // En el aire casi no frenas
+    vel.x *= roce; vel.z *= roce;
+    dx = vel.x*dt; dz = vel.z*dt;
   }
-  const dx = vel.x*dt, dz = vel.z*dt;
+  if (trepa !== null){
+    dy = Math.max(-.1, Math.min(.1, trepa*1.1)); vel.y = dy/dt;
+  } else {
+    vel.y -= 7*dt; dy = vel.y*dt;
+  }
+  if (subir > 0 && subir > dy){ // Empujaste el piso hacia abajo: saltas
+    dy = subir; vel.y = Math.min(3.2, subir/dt*.6);
+  }
+  const h = Math.hypot(vel.x, vel.z);
+  if (h > 6){ vel.x *= 6/h; vel.z *= 6/h; }
   if (!choca(cabeza.x+dx, cabeza.z)){ rig.position.x += dx; cabeza.x += dx; } else vel.x = 0;
   if (!choca(cabeza.x, cabeza.z+dz)){ rig.position.z += dz; cabeza.z += dz; } else vel.z = 0;
-  cabeza.y += SUELO - rig.position.y; rig.position.y = SUELO;
+  const y = Math.max(SUELO, Math.min(SUELO + 2, rig.position.y + dy));
+  if (y === SUELO && vel.y < 0) vel.y = 0;
+  cabeza.y += y - rig.position.y; rig.position.y = y;
 }
 
 function elegirMapa(dt){
@@ -910,7 +934,7 @@ renderer.setAnimationLoop(() => {
         if (atorado || !dentro(p.x+d.x, p.z, .4)) p.x += d.x;
         if (atorado || !dentro(p.x, p.z+d.z, .4)) p.z += d.z;
       }
-      if (dist < .8 && !tapado(p, cabeza)){
+      if (dist < .8 && cabeza.y < 2.4 && !tapado(p, cabeza)){
         mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
         p.set(cabeza.x + mira.x*.7, cabeza.y - 1.6, cabeza.z + mira.z*.7);
         fin = 2.5; avisar('¡TE ATRAPÓ!', 2.5);
