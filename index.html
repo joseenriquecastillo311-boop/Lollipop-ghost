@@ -42,7 +42,7 @@ linterna.target.position.z = -1;
 
 const mat = c => new T.MeshLambertMaterial({color:c});
 function caja(w,h,d,x,y,z,c){
-  const m = new T.Mesh(new T.BoxGeometry(w,h,d), mat(c));
+  const m = new T.Mesh(redondo(w,h,d), mat(c));
   m.position.set(x,y,z); scene.add(m); return m;
 }
 // Mapa: [x, z, ancho, fondo]. Los primeros 4 son el borde
@@ -62,6 +62,27 @@ function ondular(geo, f){
 function piedra(geo, c, x,y,z, fuerza){
   const m = new T.Mesh(ondular(geo, fuerza), roca(c)); m.position.set(x,y,z); scene.add(m); return m;
 }
+// Caja con orillas redondas
+function redondo(w,h,d,radio=.08){
+  const r = Math.min(radio, w*.48, h*.48, d*.48);
+  if (Math.min(w,h,d) < .02) return new T.BoxGeometry(w,h,d); // Cosas planas
+  const geo = new T.BoxGeometry(w,h,d,7,7,7);
+  const p = geo.attributes.position, n = geo.attributes.normal, med = [w/2,h/2,d/2];
+  for (let i = 0; i < p.count; i++){
+    const v = [p.getX(i), p.getY(i), p.getZ(i)], c = [], e = [];
+    v.forEach((x,j) => {
+      const k = Math.round((x/med[j] + 1) * 3.5); // 0 a 7
+      const borde = med[j] - r;
+      c[j] = k < 4 ? -borde : borde;
+      e[j] = k < 4 ? -(3-k)/3 : (k-4)/3;
+    });
+    const dir = new T.Vector3(...e).normalize();
+    n.setXYZ(i, dir.x, dir.y, dir.z);
+    p.setXYZ(i, c[0]+dir.x*r, c[1]+dir.y*r, c[2]+dir.z*r);
+  }
+  return geo;
+}
+
 // Pared con esquinas redondeadas
 function paredLisa(w,h,d){
   const r = .28, geo = new T.BoxGeometry(w,h,d, Math.ceil(w*4), 16, Math.ceil(d*4));
@@ -76,7 +97,7 @@ function paredLisa(w,h,d){
   return geo;
 }
 function ponerMuro(m){
-  const malla = new T.Mesh(mapa === 0 ? paredLisa(m[2],3.6,m[3]) : new T.BoxGeometry(m[2],3.6,m[3]), roca(tema().pared));
+  const malla = new T.Mesh(mapa === 0 ? paredLisa(m[2],3.6,m[3]) : redondo(m[2],3.6,m[3],.3), roca(tema().pared));
   malla.position.set(m[0],1.6,m[1]); scene.add(malla); muros.push(m); mallas.push(malla);
 }
 
@@ -89,12 +110,13 @@ const temas = [
    muros:() => [[-6,-9,.4,10],[6,-9,.4,10],[-12,-3,8,.4],[12,-3,8,.4],[-6,9,.4,10],[6,9,.4,10],[0,3,6,.4]]},
   {nombre:'Base militar', fondo:0x03070c, pared:0x4c5866, piso:0x262d36, luzColor:0x35c8ff, objeto:'cajas',
    muros:() => [[-9,-9,.8,9],[9,9,.8,9],[9,-9,9,.8],[-9,9,9,.8],[0,-6,7,.8],[0,6,7,.8]]},
-  {nombre:'Sala', fondo:0x0a0a14, pared:0x39335a, piso:0x22202e, luzColor:0xffffff, objeto:'', muros:() => []}
+  {nombre:'Sala', fondo:0x0a0a14, pared:0x39335a, piso:0x22202e, luzColor:0xffffff, objeto:'', muros:() => []},
+  {nombre:'Inicio', fondo:0x0a0614, pared:0x2a1f44, piso:0x1b1828, luzColor:0xffffff, objeto:'', muros:() => []}
 ];
 const tema = () => temas[mapa];
 const deco = new T.Group(); scene.add(deco);
 function pieza(g, w,h,d, x,y,z, color, brilla){
-  const m = new T.Mesh(new T.BoxGeometry(w,h,d), brilla ? new T.MeshBasicMaterial({color}) : roca(color));
+  const m = new T.Mesh(redondo(w,h,d), brilla ? new T.MeshBasicMaterial({color}) : roca(color));
   m.position.set(x,y,z); g.add(m); return m;
 }
 // Mueble o máquina que también choca
@@ -105,12 +127,35 @@ function estorbo(x,z,w,d, armar){
 function letra(texto, x,y,z){
   const l = document.createElement('canvas'); l.width = 512; l.height = 128;
   const c = l.getContext('2d'); c.font = 'bold 64px sans-serif'; c.textAlign = 'center';
-  c.fillStyle = '#fff'; c.fillText(texto,256,85);
+  c.fillStyle = '#fff'; c.fillText(texto,256,85,500);
   const m = new T.Mesh(new T.PlaneGeometry(2,.5),
     new T.MeshBasicMaterial({map:new T.CanvasTexture(l), transparent:true}));
   m.position.set(x,y,z); deco.add(m);
 }
 const cajasSala = [-3.5,0,3.5];
+function foto(i, x){
+  const l = document.createElement('canvas'); l.width = 512; l.height = 320;
+  const c = l.getContext('2d');
+  const q = (color, ...r) => { c.fillStyle = color; c.fillRect(...r); };
+  const poli = (color, pts) => { c.fillStyle = color; c.beginPath(); pts.forEach((p,k) => k ? c.lineTo(...p) : c.moveTo(...p)); c.fill(); };
+  if (i === 0){ // Cueva con antorchas
+    q('#3a2a1f', 0,0,512,320); poli('#0b0806', [[130,320],[160,120],[256,70],[350,130],[390,320]]);
+    for (let k = 0; k < 10; k++) poli('#5a4636', [[k*55,0],[k*55+45,0],[k*55+22,50+(k*37)%70]]);
+    [80,432].forEach(a => { q('#4a2c14', a-6,180,12,60); poli('#ff8a30', [[a-18,180],[a,130],[a+18,180]]); });
+  } else if (i === 1){ // Salón de clases
+    q('#7d8a6a', 0,0,512,200); q('#57483a', 0,200,512,120); q('#8a5a2b', 110,35,292,120); q('#1f3d2b', 120,45,272,100);
+    [[60,220],[200,215],[340,220],[110,262],[300,265]].forEach(p => {
+      q('#8a5a2b', p[0],p[1],100,18); q('#222', p[0]+8,p[1]+18,8,35); q('#222', p[0]+84,p[1]+18,8,35); });
+  } else { // Cuarto de máquinas
+    q('#1b222c', 0,0,512,320); q('#0c1016', 0,250,512,70);
+    [30,200,370].forEach(a => { q('#4c5866', a,60,115,200); q('#0fe0c0', a+15,80,85,45);
+      for (let k = 0; k < 4; k++) q(k%2 ? '#ff3b3b' : '#35ff6a', a+18+k*22,145,12,12); });
+    q('#35c8ff', 0,282,512,6);
+  }
+  const t = new T.CanvasTexture(l); t.minFilter = T.LinearFilter;
+  const m = new T.Mesh(new T.PlaneGeometry(1.8,1.12), new T.MeshBasicMaterial({map:t}));
+  m.position.set(x,2.2,-3); deco.add(m);
+}
 function cargar(n){
   mapa = n; cuenta = 0; elegidoMapa = -1; volver = false;
   mallas.splice(0).forEach(m => scene.remove(m)); muros.length = 0;
@@ -118,8 +163,9 @@ function cargar(n){
   deco.remove(...deco.children);
   cfg = leer();
   scene.background.set(tema().fondo); scene.fog.color.set(tema().fondo);
-  const lado = n === 3 ? 12 : 36, h = lado/2;
-  [[0,-h,lado,1],[0,h,lado,1],[-h,0,1,lado],[h,0,1,lado]].forEach(ponerMuro);
+  const lado = n === 3 ? 12 : n === 4 ? 8 : 36, h = lado/2;
+  (n === 3 ? [[0,-6,12,1],[-6,4,1,20],[6,4,1,20],[-3.5,6,5,.5],[3.5,6,5,.5],[-4,14,4,1],[4,14,4,1]]
+    : [[0,-h,lado,1],[0,h,lado,1],[-h,0,1,lado],[h,0,1,lado]]).forEach(ponerMuro);
   if (n === 0){
     piedra(new T.PlaneGeometry(36,36,72,72).rotateX(-Math.PI/2), 0x4a3b2e, 0,-.05,0, .03);
     piedra(new T.PlaneGeometry(36,36,72,72).rotateX(Math.PI/2), 0x3a2e26, 0,3.5,0, .2);
@@ -128,8 +174,9 @@ function cargar(n){
       piedra(new T.ConeGeometry(.08+a*.18, a, 20).rotateX(Math.PI), 0x5a4636, x, 3.4-a/2, z, 0);
     }
   } else {
-    pieza(deco, lado,.1,lado, 0,-.06,0, tema().piso);
-    pieza(deco, lado,.1,lado, 0,3.5,0, 0x1a1c20);
+    const largo = n === 3 ? 20 : lado, cz = n === 3 ? 4 : 0;
+    pieza(deco, lado,.1,largo, 0,-.06,cz, tema().piso);
+    pieza(deco, lado,.1,largo, 0,3.5,cz, 0x1a1c20);
   }
   if (n === 1){
     [-15,-11,11,15].forEach(x => [-13,-9,7,11].forEach(z => estorbo(x,z,1.2,.8, g => {
@@ -154,23 +201,32 @@ function cargar(n){
   if (n === 3){
     cajasSala.forEach((x,i) => {
       estorbo(x,-3,1,1, g => pieza(g, 1,.9,1, 0,.45,0, [0x8a5a2b,0x4f8a4f,0x2a7fbf][i]));
-      letra(temas[i].nombre, x,1.5,-3);
+      letra(temas[i].nombre, x,1.35,-3); foto(i, x);
     });
-    letra('Toca una caja', 0,2.4,-5.4);
+    letra('Toca una caja', 0,3.1,-4);
+    armarTienda();
+  }
+  if (n === 4){
+    [['SÍ',-1.2,0x2fbf71],['NO',1.2,0xc93b3b]].forEach(b => {
+      estorbo(b[1],-2,.8,.8, g => pieza(g, .8,.9,.8, 0,.45,0, b[2]));
+      letra(b[0], b[1],1.25,-1.95); });
+    letra('¿Quieres jugar este juego?', 0,2,-3.4);
+    letra('Juego hecho por José', 0,2.7,-3.4);
   }
   fijos = muros.length;
   cfg.muros.forEach(ponerMuro);
-  (n === 3 ? [[0,0]] : [[-13.5,0],[13.5,0],[0,-12],[0,12]]).concat(cfg.antorchas).forEach(ponerAntorcha);
+  (n === 3 ? [[0,0],[0,10]] : n === 4 ? [[0,0]] : [[-13.5,0],[13.5,0],[0,-12],[0,12]]).concat(cfg.antorchas).forEach(ponerAntorcha);
   llaves.splice(0).forEach(l => scene.remove(l));
-  if (n !== 3) [[-13.5,-13.5],[13.5,13.5],[-13.5,14]].concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
-  cielo.intensity = n === 3 ? .9 : cfg.luz;
-  puerta.visible = fantasma.visible = n !== 3;
+  if (n < 3) [[-13.5,-13.5],[13.5,13.5],[-13.5,14]].concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
+  cielo.intensity = n >= 3 ? .9 : cfg.luz;
+  puerta.visible = fantasma.visible = n < 3;
+  [gorila, maestra, soldado].forEach((m,i) => m.visible = i === n);
 }
 
 const puerta = caja(2,2.6,.2,0,1.3,-17.3,0x8a2b2b);
 
 // Ajustes del panel (se guardan en este visor)
-const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : [0,15], fantasma:[13.5,-13.5],
+const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : mapa === 4 ? [0,1.5] : [0,15], fantasma:[13.5,-13.5],
   muros:tema().muros(), antorchas:[], luz:.55});
 let cfg = inicial();
 function leer(){
@@ -281,6 +337,58 @@ const patas = [-1,1].map(l => {
   return g;
 });
 scene.add(fantasma);
+const gorila = new T.Group();
+[...fantasma.children].forEach(c => gorila.add(c));
+
+// Maestra: cabello largo, uniforme y un lápiz en cada dedo
+const maestra = new T.Group();
+const tela = roca(0x23345c), blanco = roca(0xd8d4c8), pelonegro = roca(0x0c0a0a), cara = conTextura(texPiel, {emissive:0x26241f});
+cono([0,0,0], [0,1.05,0], .42,.17, tela, maestra);          // Falda
+cono([0,1,0], [0,1.55,0], .18,.25, tela, maestra);          // Saco
+pieza(maestra, .12,.4,.04, 0,1.35,.23, 0xd8d4c8);           // Blusa
+pieza(maestra, .05,.34,.02, 0,1.32,.26, 0x8c1410);          // Corbata
+bola(.2, cara, 0,1.82,.05, .9,1.2,.9, maestra);
+bola(.23, pelonegro, 0,1.9,-.02, 1,1,1, maestra);
+[-.17,-.09,0,.09,.17].forEach(x => cono([x,1.95,-.13], [x*1.6,.9,-.2], .06,.02, pelonegro, maestra));
+[-.18,.18].forEach(x => cono([x,1.95,.1], [x*1.2,1.35,.16], .045,.01, pelonegro, maestra));
+[-.07,.07].forEach(x => bola(.042, new T.MeshBasicMaterial({color:0x000000}), x,1.85,.22, 1,1.2,.5, maestra));
+[-.07,.07].forEach(x => bola(.008, brillo(0xffffff), x,1.85,.247, 1,1,1, maestra));
+bola(.06, new T.MeshBasicMaterial({color:0x1a0303}), 0,1.69,.21, 1,.5,.5, maestra);
+[-1,1].forEach(l => {
+  cono([l*.22,1.5,0], [l*.45,1.05,.15], .08,.06, tela, maestra);
+  cono([l*.45,1.05,.15], [l*.45,.85,.4], .055,.045, cara, maestra);
+  for (let i = 0; i < 5; i++){
+    const x = l*.45 + (i-2)*.045, b = [x + (i-2)*.045, .5, .55];
+    cono([x,.85,.4], b, .018,.018, roca(0xffc400), maestra);
+    cono(b, [b[0]+(i-2)*.008, .42, .58], .018,0, roca(0x2a1a10), maestra);
+  }
+});
+
+// Soldado: alto, casco, traje de camuflaje y machete
+const soldado = new T.Group();
+const camu = conTextura(textura('#4a5230', ['#2c331c','#6d6a44','#1c1f14'], 700, 9, 9));
+const verde = roca(0x2f3a22), negro = roca(0x111111);
+const piernas = [-1,1].map(l => {
+  const g = new T.Group(); g.position.set(l*.17,1.1,0); soldado.add(g);
+  cono([0,0,0], [0,-.98,0], .14,.09, camu, g);
+  pieza(g, .18,.14,.32, 0,-1.03,.06, 0x111111); return g;
+});
+cono([0,1.05,0], [0,1.8,0], .24,.34, camu, soldado);
+pieza(soldado, .5,.45,.14, 0,1.5,.27, 0x2f3a22);             // Chaleco
+[-.15,0,.15].forEach(x => pieza(soldado, .12,.14,.08, x,1.34,.36, 0x1c1f14));
+pieza(soldado, .5,.08,.4, 0,1.08,0, 0x111111);               // Cinturón
+bola(.19, cara, 0,2.04,0, 1,1.15,1, soldado);
+bola(.24, verde, 0,2.15,0, 1.05,.75,1.1, soldado);            // Casco
+[-.07,.07].forEach(x => bola(.025, brillo(0xff2020), x,2.04,.18, 1.3,.7,.5, soldado));
+[-1,1].forEach(l => {
+  cono([l*.36,1.72,0], [l*.52,1.3,.08], .11,.09, camu, soldado);
+  cono([l*.52,1.3,.08], [l*.5,1.05,.38], .08,.065, camu, soldado);
+  bola(.075, negro, l*.5,1.04,.4, 1,1,1, soldado);
+});
+cono([.5,.98,.38], [.5,1.14,.43], .03,.03, negro, soldado);   // Mango
+const hoja_m = pieza(soldado, .025,.85,.13, .5,1.55,.55, 0xb8c0c8);
+hoja_m.rotation.x = .3;
+fantasma.add(gorila, maestra, soldado);
 
 // Letrero frente a los ojos
 const lienzo = document.createElement('canvas'); lienzo.width = 1024; lienzo.height = 128;
@@ -346,7 +454,7 @@ function reiniciar(){
   fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); nuevaMeta();
   llaves.forEach(l => l.visible = true);
   puerta.material.color.set(0x8a2b2b);
-  if (mapa === 3){ espera = 1e9; avisar('Elige un mapa', 4); }
+  if (mapa >= 3){ espera = 1e9; avisar(mapa === 3 ? 'Elige un mapa o ve a la tienda' : 'Toca SÍ para jugar', 4); }
   else avisar(tema().nombre + ': junta ' + llaves.length + ' ' + tema().objeto, 5);
 }
 
@@ -491,7 +599,19 @@ const LARGO = 1.6;             // Qué tan largos son tus brazos // Te hace más
 const vel = new T.Vector3();
 const manos = [0,1].map(i => {
   const g = renderer.xr.getControllerGrip(i); rig.add(g);
-  const bolita = new T.Mesh(new T.SphereGeometry(.08,24,18), roca(0x4aa3ff)); rig.add(bolita);
+  const bolita = new T.Group(); rig.add(bolita);
+  const metal = new T.MeshStandardMaterial({color:0x9aa6b4, metalness:.5, roughness:.35});
+  const junta = roca(0x252a32), luzm = brillo(0x35e0ff);
+  const trozo = (geo, m, x,y,z) => parte(geo, m, x,y,z, bolita);
+  trozo(redondo(.085,.04,.09,.012), metal, 0,0,0);
+  trozo(new T.CylinderGeometry(.022,.022,.012,20), luzm, 0,.025,0);
+  trozo(new T.CylinderGeometry(.03,.038,.08,20), junta, 0,0,.085).rotation.x = Math.PI/2;
+  [-.03,-.01,.01,.03].forEach(x => {
+    trozo(redondo(.015,.018,.045,.012), metal, x,0,-.07);
+    trozo(new T.SphereGeometry(.01,10,8), junta, x,0,-.095);
+    trozo(redondo(.014,.016,.035,.012), metal, x,-.008,-.115).rotation.x = -.4;
+  });
+  trozo(redondo(.018,.02,.055,.012), metal, i ? -.058 : .058, -.005,-.025).rotation.y = i ? .6 : -.6;
   return {g, bolita, antes:null};
 });
 const toca = p => p.y < .25 || muros.some(m =>
@@ -507,7 +627,7 @@ function impulsar(dt){
   }
   const cabezaLocal = cabeza.clone().sub(rig.position).applyAxisAngle(arriba, -rig.rotation.y);
   manos.forEach(h => {
-    h.bolita.visible = h.g.visible;
+    h.bolita.visible = h.g.visible; h.bolita.quaternion.copy(h.g.quaternion);
     h.bolita.position.copy(h.g.position).sub(cabezaLocal).multiplyScalar(LARGO).add(cabezaLocal);
     if (h.bolita.position.y + rig.position.y < .06) h.bolita.position.y = .06 - rig.position.y;
     const off = h.g.position.clone().sub(cabezaLocal).multiplyScalar(LARGO).add(cabezaLocal)
@@ -550,6 +670,129 @@ function elegirMapa(dt){
   else if (n !== antesN){ avisar(temas[elegidoMapa].nombre + ' en ' + n, 1.2); tono(n < 4 ? 880 : 520, .15, .3); }
 }
 
+// ---------- Inicio, tienda y espejo ----------
+const cerca = (x,y,z, d=.5) => manos.some(h => h.g.visible &&
+  h.bolita.getWorldPosition(new T.Vector3()).distanceTo(new T.Vector3(x,y,z)) < d);
+function inicio(){
+  if (Math.hypot(cabeza.x+1.2, cabeza.z+2) < .95 || cerca(-1.2,.9,-2)){ tono(880,.3,.3); cargar(3); reiniciar(); }
+  else if (cerca(1.2,.9,-2)) renderer.xr.getSession().end();
+}
+const bolaC = (g, rad, color, x,y,z, sx=1,sy=1,sz=1) => {
+  const m = new T.Mesh(new T.SphereGeometry(rad,24,18), roca(color));
+  m.position.set(x,y,z); m.scale.set(sx,sy,sz); g.add(m); return m;
+};
+const aroC = (g, rad, grosor, color, x,y,z) => {
+  const m = new T.Mesh(new T.TorusGeometry(rad,grosor,10,28), roca(color)); m.position.set(x,y,z); g.add(m); return m;
+};
+const conoC = (g, r1, r2, alto, color, x,y,z) => {
+  const m = new T.Mesh(new T.CylinderGeometry(r2,r1,alto,28), roca(color)); m.position.set(x,y,z); g.add(m); return m;
+};
+// Cosméticos: nombre, lugar y cómo se arma (el frente es -z)
+const catalogo = [
+  ['Cachucha','sombrero', g => { bolaC(g,.17,0xc93b3b, 0,.11,0, 1,.65,1); bolaC(g,.11,0xc93b3b, 0,.11,-.19, 1,.12,1.1); }],
+  ['Vaquero','sombrero', g => { conoC(g,.3,.3,.025,0x7a4a20, 0,.14,0); conoC(g,.15,.11,.18,0x7a4a20, 0,.24,0); aroC(g,.14,.018,0x222222, 0,.17,0).rotation.x = Math.PI/2; }],
+  ['Planta','sombrero', g => { conoC(g,.07,.1,.11,0xb5562b, 0,.21,0); conoC(g,.012,.012,.14,0x2f7a32, 0,.33,0);
+    [-1,1].forEach(l => bolaC(g,.07,0x45b04a, l*.07,.38,0, 1,.25,.6).rotation.z = l*.5); }],
+  ['Corona','sombrero', g => { aroC(g,.12,.025,0xffc400, 0,.17,0).rotation.x = Math.PI/2;
+    for (let i = 0; i < 6; i++) conoC(g,.025,.002,.1,0xffc400, Math.cos(i)*.12,.22,Math.sin(i)*.12); }],
+  ['Lentes','cara', g => { [-.065,.065].forEach(x => aroC(g,.05,.008,0xd0a030, x,.02,-.18)); bolaC(g,.012,0xd0a030, 0,.02,-.18, 2,.5,.5); }],
+  ['Lentes negros','cara', g => { [-.065,.065].forEach(x => bolaC(g,.055,0x050505, x,.02,-.175, 1.1,.75,.2)); bolaC(g,.012,0x050505, 0,.035,-.18, 2.5,.5,.5); }],
+  ['Doctor peste','cara', g => { bolaC(g,.13,0xd8d0b8, 0,-.01,-.1, 1,1.15,.7);
+    conoC(g,.065,.008,.3,0xd8d0b8, 0,-.06,-.32).rotation.x = -Math.PI/2 - .25;
+    [-.055,.055].forEach(x => { bolaC(g,.032,0x111111, x,.04,-.19, 1,1,.4); aroC(g,.035,.008,0x6b4a2a, x,.04,-.2); }); }],
+  ['Robotcito','mano', g => { bolaC(g,.035,0xe0e6ee, 0,.04,0, 1,1.1,.9); bolaC(g,.03,0xffa030, 0,.095,0);
+    [-.012,.012].forEach(x => bolaC(g,.007,0x001018, x,.098,-.027));
+    conoC(g,.002,.002,.04,0x333333, 0,.14,0); bolaC(g,.008,0x35e0ff, 0,.165,0);
+    [-1,1].forEach(l => { bolaC(g,.012,0x9aa6b4, l*.045,.045,0, 1,1.6,1); bolaC(g,.015,0x333844, l*.018,.005,0, 1,.7,1.3); }); }]
+];
+let puesto = {};
+try { puesto = JSON.parse(localStorage.getItem('cosmeticos')) || {}; } catch(e){}
+
+// Tu robot reflejado. El espejo está en z = 14
+const espejado = new T.Group(); scene.add(espejado);
+const rCabeza = new T.Group(), rCuerpo = new T.Group(); espejado.add(rCabeza, rCuerpo);
+bolaC(rCabeza,.17,0x9aa6b4, 0,0,0, 1,.95,1);
+bolaC(rCabeza,.11,0x101820, 0,.01,-.1, 1.3,.6,.7);
+[-.05,.05].forEach(x => bolaC(rCabeza,.018,0x35e0ff, x,.015,-.178).material.emissive.set(0x35e0ff));
+[-.17,.17].forEach(x => bolaC(rCabeza,.045,0x333844, x,0,0, .6,1,1));
+bolaC(rCuerpo,.2,0x9aa6b4, 0,-.42,0, 1,1.25,.7); bolaC(rCuerpo,.06,0x35e0ff, 0,-.38,-.13, 1,1,.4);
+bolaC(rCuerpo,.14,0x333844, 0,-.7,0, 1,.8,.8);
+const rManos = manos.map(h => { const g = h.bolita.clone(); espejado.add(g); return g; });
+let enMano = [], salto = 0;
+function vestir(){
+  enMano.forEach(m => m.parent.remove(m)); enMano = [];
+  rCabeza.children.filter(c => c.userData.cosmetico).forEach(c => rCabeza.remove(c));
+  catalogo.forEach(c => {
+    if (puesto[c[1]] !== c[0]) return;
+    const hacer = padre => { const g = new T.Group(); c[2](g); g.userData.cosmetico = true; padre.add(g); return g; };
+    if (c[1] === 'mano') enMano = [hacer(manos[0].bolita), hacer(rManos[0])];
+    else hacer(rCabeza);
+  });
+}
+vestir();
+
+const lugar = i => [i < 4 ? -4.5 : 4.5, 7.5 + (i%4)*1.6];
+let tocando = -1;
+function armarTienda(){
+  const puertaSala = new T.Group();
+  estorbo(0,6,2,.3, g => { pieza(g, 2,2.8,.15, 0,1.4,0, 0x8a5a2b); bolaC(g,.07,0xffc400, .7,1,-.12); puertaSala.add(g); });
+  puertaSala.userData.malla = mallas[mallas.length-1]; deco.userData.puerta = puertaSala.userData.malla;
+  letra('TIENDA', 0,3.1,5.7); deco.children[deco.children.length-1].rotation.y = Math.PI;
+  catalogo.forEach((c,i) => {
+    const [x,z] = lugar(i);
+    estorbo(x,z,.6,.6, g => { pieza(g, .6,.7,.6, 0,.35,0, 0x4a3f70);
+      const m = new T.Group(); c[2](m); m.position.y = .9; m.scale.setScalar(1.3);
+      m.rotation.y = x < 0 ? -Math.PI/2 : Math.PI/2; g.add(m); });
+    letra(c[0], x,1.6,z);
+    const cartel = deco.children[deco.children.length-1];
+    cartel.scale.setScalar(.6); cartel.rotation.y = x < 0 ? Math.PI/2 : -Math.PI/2;
+  });
+  estorbo(0,14,4,1, () => {}); // Vidrio del espejo (no se puede cruzar)
+  [-2,2].forEach(x => pieza(deco, .15,3.5,.15, x,1.75,13.5, 0xc9a227));
+  pieza(deco, 4,.1,8, 0,-.06,18, 0x22202e);
+  pieza(deco, 9,3.5,.1, 0,1.75,22, 0x2b2548);
+}
+function tienda(){
+  const i = mallas.indexOf(deco.userData.puerta);
+  if (i >= 0 && (cerca(0,1,6, 1) || Math.hypot(cabeza.x, cabeza.z-6) < .8)){
+    scene.remove(mallas[i]); muros.splice(i,1); mallas.splice(i,1); fijos--; tono(300,.6,.3); avisar('Tienda abierta');
+  }
+  const k = catalogo.findIndex((c,j) => { const [x,z] = lugar(j); return cerca(x,.95,z, .45); });
+  if (k >= 0 && k !== tocando){
+    const [nombre, tipo] = catalogo[k];
+    puesto[tipo] = puesto[tipo] === nombre ? null : nombre;
+    try { localStorage.setItem('cosmeticos', JSON.stringify(puesto)); } catch(e){}
+    vestir(); tono(1040,.25,.3); avisar(puesto[tipo] ? 'Te pusiste: ' + nombre : 'Te quitaste: ' + nombre, 2);
+  }
+  tocando = k;
+}
+const giro = new T.Quaternion(), eje = new T.Vector3();
+function reflejo(dt, xr){
+  // Robotcito: aprieta el gatillo izquierdo para que brinque y gire
+  if (enMano.length){
+    for (const f of renderer.xr.getSession().inputSources)
+      if (f.handedness === 'left' && f.gamepad && f.gamepad.buttons[0] && f.gamepad.buttons[0].pressed && salto <= 0){
+        salto = 1; tono(1200,.2,.2,'square'); }
+    salto = Math.max(0, salto - dt*1.4);
+    enMano.forEach(m => { m.position.y = Math.sin(salto*Math.PI)*.18; m.rotation.y = salto*Math.PI*4; });
+  }
+  espejado.visible = mapa === 3 && cabeza.z > 6;
+  if (!espejado.visible) return;
+  const copiar = (o, pos, q) => {
+    o.position.set(pos.x, pos.y, 28 - pos.z); o.quaternion.set(-q.x, -q.y, q.z, q.w); o.scale.set(1,1,-1);
+  };
+  giro.setFromRotationMatrix(xr.matrixWorld);
+  copiar(rCabeza, cabeza, giro);
+  eje.set(0,0,-1).applyQuaternion(giro);
+  giro.setFromAxisAngle(arriba, Math.atan2(-eje.x, -eje.z));
+  copiar(rCuerpo, cabeza, giro);
+  manos.forEach((h,i) => {
+    rManos[i].visible = h.g.visible;
+    h.bolita.getWorldPosition(eje); h.bolita.getWorldQuaternion(giro);
+    copiar(rManos[i], eje, giro);
+  });
+}
+
 const reloj = new T.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), .05);
@@ -567,6 +810,7 @@ renderer.setAnimationLoop(() => {
     patas.forEach((g,i) => g.rotation.z = Math.sin(performance.now()/90 + i*2)*.18);
     const ahora = performance.now();
     craneo.rotation.z = Math.sin(ahora/900)*.2 + (Math.random() < .02 ? .35 : 0); // Tics
+    piernas.forEach((g,i) => g.rotation.x = Math.sin(ahora/180 + i*Math.PI)*.35);
     fantasma.scale.y = 1 + Math.sin(ahora/350)*.018; // Respira
     admin();
     llaves.forEach(l => {
@@ -577,15 +821,16 @@ renderer.setAnimationLoop(() => {
         else avisar(tema().objeto + ': ' + juntadas + ' de ' + llaves.length);
       }
     });
-    if (mapa === 3) elegirMapa(dt);
-    if (mapa !== 3 && Math.abs(cabeza.x) < 1.2 && cabeza.z < -16.6){
+    if (mapa === 3){ elegirMapa(dt); tienda(); }
+    if (mapa === 4) inicio();
+    if (mapa < 3 && Math.abs(cabeza.x) < 1.2 && cabeza.z < -16.6){
       if (juntadas === llaves.length){ fin = 6; volver = true; avisar('¡Escapaste! Volviendo a la sala', 6); tono(660,1.5,.3); }
       else if (tiempoLetrero <= 0) avisar('Faltan ' + tema().objeto, 1.5);
     }
 
     const p = fantasma.position;
     const dist = Math.hypot(cabeza.x-p.x, cabeza.z-p.z);
-    if (mapa !== 3 && !panel.visible && (espera -= dt) <= 0){
+    if (mapa < 3 && !panel.visible && (espera -= dt) <= 0){
       const caza = dist < 5 || (dist < 12 && !tapado(p, cabeza));
       if (caza) meta.set(cabeza.x, 0, cabeza.z);
       else if (p.distanceTo(meta) < .5) nuevaMeta();
@@ -608,11 +853,12 @@ renderer.setAnimationLoop(() => {
       if (dist < 8 && (latido -= dt) <= 0){ tono(55,.2,.6); latido = .25 + dist*.11; }
     }
   }
+  reflejo(dt, xr);
   fantasma.rotation.y = Math.atan2(cabeza.x-fantasma.position.x, cabeza.z-fantasma.position.z);
   renderer.render(scene, camera);
 });
 // Cada vez que entras a VR empieza la partida
-renderer.xr.addEventListener('sessionstart', () => { cargar(3); reiniciar(); });
+renderer.xr.addEventListener('sessionstart', () => { cargar(4); reiniciar(); });
 
 document.getElementById('entrar').onclick = async () => {
   if (!navigator.xr || !(await navigator.xr.isSessionSupported('immersive-vr'))){
