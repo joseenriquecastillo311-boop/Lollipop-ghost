@@ -24,7 +24,7 @@ canvas{position:fixed;left:-9999px}
 const T = THREE, estado = document.getElementById('estado');
 const scene = new T.Scene();
 scene.background = new T.Color(0x0b0806);
-scene.fog = new T.Fog(0x0b0806, 7, 32);
+scene.fog = new T.Fog(0x0b0806, 9, 40);
 const camera = new T.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 60);
 const rig = new T.Group(); rig.add(camera); scene.add(rig);
 const renderer = new T.WebGLRenderer({antialias:true});
@@ -35,7 +35,7 @@ document.body.appendChild(renderer.domElement);
 scene.add(new T.HemisphereLight(0xaab4d8, 0x4a2c18, 0.55));
 const antorchas = [];
 function ponerAntorcha(p){
-  const l = new T.PointLight(tema().luzColor, 1.1, 15); l.position.set(p[0],2.2,p[1]); scene.add(l);
+  const l = new T.PointLight(tema().luzColor, 1.1, 20); l.position.set(p[0],2.2,p[1]); scene.add(l);
   const f = new T.Mesh(mapa === 0 ? new T.ConeGeometry(.12,.35,20) : new T.BoxGeometry(.9,.08,.25), new T.MeshBasicMaterial({color:tema().luzColor}));
   f.position.copy(l.position); scene.add(f); antorchas.push(l); l.userData.f = f;
 }
@@ -117,6 +117,8 @@ const temas = [
   {nombre:'Inicio', fondo:0x0a0614, pared:0x2a1f44, piso:0x1b1828, luzColor:0xffffff, objeto:'', muros:() => []}
 ];
 const tema = () => temas[mapa];
+const G = 1.5; // Qué tan grandes son los mapas (1 = 36 metros)
+const grande = lista => lista.map(m => m.map((v,i) => i === 2 && m[2] < 1 ? v : i === 3 && v < 1 ? v : v*G));
 const deco = new T.Group(); scene.add(deco);
 function pieza(g, w,h,d, x,y,z, color, brilla){
   const m = new T.Mesh(redondo(w,h,d), brilla ? new T.MeshBasicMaterial({color}) : roca(color));
@@ -166,14 +168,14 @@ function cargar(n){
   deco.remove(...deco.children);
   cfg = cfgRed || leer();
   scene.background.set(tema().fondo); scene.fog.color.set(tema().fondo);
-  const lado = n === 3 ? 12 : n === 4 ? 8 : 36, h = lado/2;
+  const lado = n === 3 ? 12 : n === 4 ? 8 : 36*G, h = lado/2;
   (n === 3 ? [[0,-6,12,1],[-6,4,1,20],[6,4,1,20],[-3.5,6,5,.5],[3.5,6,5,.5],[-4,14,4,1],[4,14,4,1]]
     : [[0,-h,lado,1],[0,h,lado,1],[-h,0,1,lado],[h,0,1,lado]]).forEach(ponerMuro);
   if (n === 0){
-    piedra(new T.PlaneGeometry(36,36,72,72).rotateX(-Math.PI/2), 0x4a3b2e, 0,-.05,0, .03);
-    piedra(new T.PlaneGeometry(36,36,72,72).rotateX(Math.PI/2), 0x3a2e26, 0,3.5,0, .2);
-    for (let i = 0; i < 110; i++){
-      const x = Math.random()*34-17, z = Math.random()*34-17, a = .3+Math.random()*.7;
+    piedra(new T.PlaneGeometry(36*G,36*G,108,108).rotateX(-Math.PI/2), 0x4a3b2e, 0,-.05,0, .03);
+    piedra(new T.PlaneGeometry(36*G,36*G,108,108).rotateX(Math.PI/2), 0x3a2e26, 0,3.5,0, .2);
+    for (let i = 0; i < 200; i++){
+      const x = (Math.random()*34-17)*G, z = (Math.random()*34-17)*G, a = .3+Math.random()*.7;
       piedra(new T.ConeGeometry(.08+a*.18, a, 20).rotateX(Math.PI), 0x5a4636, x, 3.4-a/2, z, 0);
     }
   } else {
@@ -182,24 +184,24 @@ function cargar(n){
     pieza(deco, lado,.1,largo, 0,3.5,cz, 0x1a1c20);
   }
   if (n === 1){
-    [-15,-11,11,15].forEach(x => [-13,-9,7,11].forEach(z => estorbo(x,z,1.2,.8, g => {
+    [-15,-11,11,15].forEach(x => [-13,-9,7,11].forEach(z => estorbo(x*G,z*G,1.2,.8, g => {
       pieza(g, 1.2,.08,.8, 0,.75,0, 0x8a5a2b);
       [-.5,.5].forEach(a => pieza(g, .08,.75,.7, a,.37,0, 0x333333));
       pieza(g, .5,.06,.5, 0,.45,.75, 0x6b4420);
     })));
-    [[-12,-17.4],[12,-17.4]].forEach(p => pieza(deco, 6,1.6,.1, p[0],1.7,p[1], 0x1f3d2b));
+    [[-12,-17.4],[12,-17.4]].forEach(p => pieza(deco, 6,1.6,.1, p[0]*G,1.7,p[1]*G, 0x1f3d2b));
     for (let i = 0; i < 90; i++) // Hojas tiradas
-      pieza(deco, .25,.01,.35, Math.random()*34-17, .01, Math.random()*34-17, 0xb8b49c).rotation.y = Math.random()*6;
+      pieza(deco, .25,.01,.35, (Math.random()*34-17)*G, .01, (Math.random()*34-17)*G, 0xb8b49c).rotation.y = Math.random()*6;
   }
   if (n === 2){
-    [[-15,-12],[-15,0],[-15,12],[15,-12],[15,0],[15,12],[-4,0],[4,0]].forEach(p => estorbo(p[0],p[1],1.8,1.4, g => {
+    [[-15,-12],[-15,0],[-15,12],[15,-12],[15,0],[15,12],[-4,0],[4,0]].forEach(p => estorbo(p[0]*G,p[1]*G,1.8,1.4, g => {
       pieza(g, 1.8,2,1.4, 0,1,0, 0x2b333d);
       pieza(g, 1.4,.6,1.45, 0,1.45,0, 0x0fe0c0, true);
       for (let i = 0; i < 5; i++) pieza(g, .12,.12,1.48, -.6+i*.3,.7,0, i%2 ? 0xff3b3b : 0x35ff6a, true);
       const tubo = new T.Mesh(new T.CylinderGeometry(.2,.2,1.5,20), roca(0x707c88));
       tubo.position.y = 2.75; g.add(tubo);
     }));
-    for (let z = -15; z <= 15; z += 6) pieza(deco, 36,.02,.12, 0,.01,z, 0x1688aa, true);
+    for (let z = -15*G; z <= 15*G; z += 6) pieza(deco, 36*G,.02,.12, 0,.01,z, 0x1688aa, true);
   }
   if (n === 3){
     cajasSala.forEach((x,i) => {
@@ -218,26 +220,28 @@ function cargar(n){
   }
   fijos = muros.length;
   cfg.muros.forEach(ponerMuro);
-  (n === 3 ? [[0,0],[0,10]] : n === 4 ? [[0,0]] : [[-13.5,0],[13.5,0],[0,-12],[0,12]]).concat(cfg.antorchas).forEach(ponerAntorcha);
+  (n === 3 ? [[0,0],[0,10]] : n === 4 ? [[0,0]] : grande([[-13.5,0],[13.5,0],[0,-12],[0,12]])).concat(cfg.antorchas).forEach(ponerAntorcha);
   llaves.splice(0).forEach(l => scene.remove(l));
-  if (n < 3) [[-13.5,-13.5],[13.5,13.5],[-13.5,14]].concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
+  if (n < 3) grande([[-13.5,-13.5],[13.5,13.5],[-13.5,14]]).concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
   cielo.intensity = n >= 3 ? .9 : cfg.luz;
   puerta.visible = fantasma.visible = n < 3;
+  if (n < 3) salaEspera();
+  if (n === 3){ estorbo(-4.5,1,.8,.8, g => pieza(g, .8,.9,.8, 0,.45,0, 0x8c1410)); letra('Ser monstruo', -4.5,1.4,1); deco.children[deco.children.length-1].rotation.y = Math.PI/2; fijos = muros.length; }
   [gorila, maestra, soldado].forEach((m,i) => m.visible = i === n);
 }
 
-const puerta = caja(2,2.6,.2,0,1.3,-17.3,0x8a2b2b);
+const puerta = caja(2,2.6,.2,0,1.3,-17.3*G,0x8a2b2b);
 
 // Ajustes del panel (se guardan en este visor)
-const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : mapa === 4 ? [0,1.5] : [0,15], fantasma:[13.5,-13.5],
-  muros:tema().muros(), antorchas:[], luz:.55});
+const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : mapa === 4 ? [0,1.5] : [0,15*G], fantasma:[13.5*G,-13.5*G],
+  muros:mapa < 3 ? grande(tema().muros()) : tema().muros(), antorchas:[], luz:.55});
 let cfg = inicial();
 function leer(){
   const c = inicial();
-  try { Object.assign(c, JSON.parse(localStorage.getItem('juego3_' + mapa)) || {}); } catch(e){}
+  try { Object.assign(c, JSON.parse(localStorage.getItem('juego4_' + mapa)) || {}); } catch(e){}
   return c;
 }
-const guardar = () => { try { localStorage.setItem('juego3_' + mapa, JSON.stringify(cfg)); } catch(e){} };
+const guardar = () => { try { localStorage.setItem('juego4_' + mapa, JSON.stringify(cfg)); } catch(e){} };
 function crearLlave(p){
   if (mapa === 1){ // Libreta, lápiz y libreta
     const g = new T.Group();
@@ -457,15 +461,16 @@ function cajita(dt, dist){
   tono(f*desafina*3, .25, vol*.25);
 }
 const meta = new T.Vector3();
-const nuevaMeta = () => meta.set(Math.random()*32-16, 0, Math.random()*32-16);
+const nuevaMeta = () => meta.set((Math.random()*32-16)*G, 0, (Math.random()*32-16)*G);
 const cabeza = new T.Vector3(), mira = new T.Vector3(), lado = new T.Vector3();
 const arriba = new T.Vector3(0,1,0);
 
 function reiniciar(){
-  juntadas = 0; espera = 6; fin = 0; curar();
+  juntadas = 0; espera = 6; fin = 0; curar(); eliminado = false;
   rig.position.set(cfg.jugador[0],SUELO,cfg.jugador[1]); vel.set(0,0,0); calibrar = .6; manos.forEach(h => h.antes = null); rig.rotation.y = 0;
   fantasma.position.set(cfg.fantasma[0],0,cfg.fantasma[1]); nuevaMeta();
   llaves.forEach(l => l.visible = true);
+  if (soyM() && mapa < 3) rig.position.set(cfg.fantasma[0], SUELO, cfg.fantasma[1]);
   puerta.material.color.set(0x8a2b2b);
   if (mapa >= 3){ espera = 1e9; avisar(mapa === 3 ? 'Elige un mapa o ve a la tienda' : 'Toca SÍ para jugar', 4); }
   else avisar(tema().nombre + ': junta ' + llaves.length + ' ' + tema().objeto, 5);
@@ -493,9 +498,9 @@ function libreRecto(a,b){
 }
 function siguientePunto(a,b){
   if (libreRecto(a,b)) return b;
-  const N = 35, idx = (x,z) => (Math.round(z)+17)*N + Math.round(x)+17;
-  const pos = k => new T.Vector3(k%N - 17, 0, Math.floor(k/N) - 17);
-  const lim = v => Math.max(-17, Math.min(17, v));
+  const M = 26, N = M*2+1, idx = (x,z) => (Math.round(z)+M)*N + Math.round(x)+M;
+  const pos = k => new T.Vector3(k%N - M, 0, Math.floor(k/N) - M);
+  const lim = v => Math.max(-M, Math.min(M, v));
   const ini = idx(lim(a.x), lim(a.z)), padre = new Int16Array(N*N).fill(-1), cola = [ini];
   padre[ini] = ini;
   let mejor = ini, menor = Infinity;
@@ -505,7 +510,7 @@ function siguientePunto(a,b){
     if (dist < .8) break;
     [[1,0],[-1,0],[0,1],[0,-1]].forEach(o => {
       const x = p.x+o[0], z = p.z+o[1];
-      if (Math.abs(x) > 17 || Math.abs(z) > 17) return;
+      if (Math.abs(x) > M || Math.abs(z) > M) return;
       const v = idx(x,z);
       if (padre[v] === -1 && !dentro(x,z,.45)){ padre[v] = k; cola.push(v); }
     });
@@ -569,7 +574,7 @@ const opciones = [
   ['Jugador aparece aquí', () => { cfg.jugador = aqui(); avisar('Guardado'); }],
   ['Lollipop aparece aquí', () => { cfg.fantasma = aqui(); avisar('Guardado'); }],
   ['Borrar mis cambios', () => {
-    try { localStorage.removeItem('juego3_' + mapa); } catch(e){}
+    try { localStorage.removeItem('juego4_' + mapa); } catch(e){}
     cargar(mapa); reiniciar(); }],
   ['Ir a la sala de mapas', () => { panel.visible = false; cargar(3); reiniciar(); }],
   ['Reiniciar y cerrar', () => { panel.visible = false; reiniciar(); }]
@@ -747,6 +752,28 @@ const catalogo = [
     [-1,1].forEach(l => { bolaC(g,.012,0x9aa6b4, l*.045,.045,0, 1,1.6,1); bolaC(g,.015,0x333844, l*.018,.005,0, 1,.7,1.3); }); }],
   ...[['Gris',0xcfcfcf],['Rojo',0xd83030],['Verde',0x35b84a],['Amarillo',0xf2d21b],['Azul',0x2f6fe0]]
     .map(c => [c[0], 'color', g => bolaC(g,.13,c[1], 0,.12,0), c[1]]),
+  ['Revólver','mano', g => { const a = new T.Group(); a.name = 'gira'; g.add(a); // de juguete
+    pieza(a, .03,.045,.09, 0,.03,0, 0xacacac);
+    conoC(a,.012,.012,.11,0xacacac, 0,.042,-.095).rotation.x = Math.PI/2;
+    pieza(a, .016,.014,.09, 0,.058,-.085, 0xa56600);
+    conoC(a,.027,.027,.05,0xbdbdbd, 0,.035,-.005).rotation.x = Math.PI/2;
+    for (let i = 0; i < 6; i++) bolaC(a,.006,0xffd400, .027*Math.sign(i%2-.5), .022+Math.floor(i/2)*.012, -.005);
+    pieza(a, .028,.095,.045, 0,-.035,.05, 0xa56600).rotation.x = -.4;
+    pieza(a, .006,.02,.02, 0,-.003,.008, 0x111111); }],
+  ['Balón','mano', g => { bolaC(g,.075,0xf4f4f4, 0,.085,0);
+    [[0,1,0],[0,-1,0],[1,0,0],[-1,0,0],[0,0,1],[0,0,-1]].forEach(d =>
+      bolaC(g,.027,0x111111, d[0]*.058, .085+d[1]*.058, d[2]*.058)); }],
+  ['Queso','mano', g => { pieza(g, .15,.075,.1, 0,.065,0, 0xffd800);
+    [[-.04,.075],[.035,.08],[0,.045],[.055,.05]].forEach(p =>
+      [-.048,.048].forEach(z => bolaC(g,.015,0xc4a800, p[0],p[1],z, 1,1,.35))); }],
+  ['Mantequilla','mano', g => { pieza(g, .18,.06,.08, 0,.06,0, 0xfff200);
+    const l = document.createElement('canvas'); l.width = 256; l.height = 96;
+    const c = l.getContext('2d'); c.fillStyle = '#fff200'; c.fillRect(0,0,256,96);
+    c.fillStyle = '#0022bb'; c.textAlign = 'center'; c.font = 'bold 36px sans-serif';
+    c.fillText('mantequilla',128,45,240); c.font = '26px sans-serif'; c.fillText('1.200cr',128,80);
+    const t = new T.CanvasTexture(l);
+    [1,-1].forEach(k => { const m = new T.Mesh(new T.PlaneGeometry(.14,.045), new T.MeshBasicMaterial({map:t}));
+      m.position.set(0,.06,k*.041); m.rotation.y = k > 0 ? 0 : Math.PI; g.add(m); }); }],
   ['Traje nuclear','traje', g => { traje(g, 0xc9cf10);
     pieza(g, .02,.4,.02, 0,-.42,-.17, 0x222200);
     for (let i = 0; i < 8; i++) pieza(g, .07,.012,.02, i%2 ? .02 : -.02, -.6+i*.05, -.175, 0x222200);
@@ -803,7 +830,59 @@ const etiqueta = (() => {
 })();
 const rManos = manos.map(h => { const g = h.bolita.clone(); espejado.add(g); return g; });
 let enMano = [], salto = 0;
+// Lo que haces con el objeto de la mano izquierda (gatillo izquierdo)
+let gatilloIzq = false, giroArma = 0, aplastado = 0, vuelo = null, balon = null;
+const velMano = new T.Vector3(), manoAntes = new T.Vector3(), ahoraMano = new T.Vector3();
+function jugarMano(dt){
+  let apreta = false;
+  for (const f of renderer.xr.getSession().inputSources)
+    if (f.handedness === 'left' && f.gamepad && f.gamepad.buttons[0]) apreta = f.gamepad.buttons[0].pressed;
+  const nuevo = apreta && !gatilloIzq, suelta = !apreta && gatilloIzq; gatilloIzq = apreta;
+  manos[0].bolita.getWorldPosition(ahoraMano);
+  const v = ahoraMano.clone().sub(manoAntes).divideScalar(dt || 1); manoAntes.copy(ahoraMano);
+  if (v.length() < 15) velMano.lerp(v, .4);
+  const cual = puesto.mano;
+  if (!enMano.length) return;
+  if (cual === 'Robotcito'){
+    if (nuevo && salto <= 0){ salto = 1; tono(1200,.2,.2,'square'); }
+    salto = Math.max(0, salto - dt*1.4);
+    enMano.forEach(m => { m.position.y = Math.sin(salto*Math.PI)*.18; m.rotation.y = salto*Math.PI*4; });
+  }
+  if (cual === 'Revólver'){ // Gira mientras aprietas
+    giroArma += ((apreta ? 18 : 0) - giroArma) * Math.min(1, dt*5);
+    enMano.forEach(m => { const a = m.getObjectByName('gira');
+      a.rotation.x = giroArma < .5 ? 0 : a.rotation.x + giroArma*dt; });
+  }
+  if (cual === 'Queso' || cual === 'Mantequilla'){ // Se aplasta con el gatillo o la otra mano
+    const toca = manos[1].g.visible &&
+      manos[1].bolita.getWorldPosition(new T.Vector3()).distanceTo(ahoraMano) < .17;
+    const meta = apreta || toca ? 1 : 0;
+    if (meta && aplastado < .05) tono(160,.2,.3);
+    aplastado += (meta - aplastado) * Math.min(1, dt*10);
+    enMano.forEach(m => m.scale.set(1 + aplastado*.35, 1 - aplastado*.6, 1 + aplastado*.35));
+  }
+  if (cual === 'Balón'){ // Mantén el gatillo, haz el movimiento y suelta
+    if (suelta && !vuelo){
+      vuelo = velMano.clone().multiplyScalar(1.6); vuelo.y = Math.max(vuelo.y, 2.5);
+      balon.position.copy(ahoraMano); balon.userData.t = 0; tono(300,.15,.3);
+    }
+    if (vuelo){
+      const p = balon.position; balon.userData.t += dt;
+      vuelo.y -= 8*dt;
+      if (!dentro(p.x + vuelo.x*dt, p.z, .08)) p.x += vuelo.x*dt; else vuelo.x *= -.7;
+      if (!dentro(p.x, p.z + vuelo.z*dt, .08)) p.z += vuelo.z*dt; else vuelo.z *= -.7;
+      p.y += vuelo.y*dt;
+      if (p.y < 0){ p.y = 0; vuelo.y = Math.abs(vuelo.y)*.65; vuelo.x *= .85; vuelo.z *= .85; }
+      balon.rotation.x += vuelo.z*dt*8; balon.rotation.z -= vuelo.x*dt*8;
+      const atrapa = balon.userData.t > .5 && manos.some(h =>
+        h.bolita.getWorldPosition(new T.Vector3()).distanceTo(p) < .22);
+      if (atrapa || balon.userData.t > 6) vuelo = null; // Vuelve a tu mano
+    }
+    enMano[0].visible = !vuelo; balon.visible = !!vuelo;
+  }
+}
 function vestir(){
+  vuelo = null; aplastado = 0; if (balon){ scene.remove(balon); balon = null; }
   enMano.forEach(m => m.parent.remove(m)); enMano = [];
   [rCabeza, rCuerpo].forEach(p => p.children.filter(c => c.userData.cosmetico).forEach(c => p.remove(c)));
   metalR.color.set(0xcfcfcf); rBrazos.forEach(b => b.material = metalR);
@@ -811,7 +890,10 @@ function vestir(){
     if (puesto[c[1]] !== c[0] || (c[5] && !esDueno)) return;
     if (c[1] === 'color') return metalR.color.set(c[3]);
     const hacer = padre => { const g = new T.Group(); c[2](g); g.userData.cosmetico = true; padre.add(g); return g; };
-    if (c[1] === 'mano') enMano = [hacer(manos[0].bolita), hacer(rManos[0])];
+    if (c[1] === 'mano'){
+      enMano = [hacer(manos[0].bolita), hacer(rManos[0])];
+      if (c[0] === 'Balón'){ balon = new T.Group(); c[2](balon); balon.visible = false; scene.add(balon); }
+    }
     else if (c[1] === 'traje'){
       const g = hacer(rCuerpo);
       const color = g.children[0].material;
@@ -823,7 +905,7 @@ function vestir(){
 }
 vestir();
 
-const lugar = i => [[-4.8,4.8,-2.8,2.8][Math.floor(i/5)], 7.4 + (i%5)*1.4];
+const lugar = i => [[-4.8,4.8,-2.8,2.8][Math.floor(i/6)], 7.2 + (i%6)*1.15];
 let tocando = -1;
 function armarTienda(){
   const puertaSala = new T.Group();
@@ -862,13 +944,7 @@ function tienda(){
 const giro = new T.Quaternion(), eje = new T.Vector3();
 function reflejo(dt, xr){
   // Robotcito: aprieta el gatillo izquierdo para que brinque y gire
-  if (enMano.length){
-    for (const f of renderer.xr.getSession().inputSources)
-      if (f.handedness === 'left' && f.gamepad && f.gamepad.buttons[0] && f.gamepad.buttons[0].pressed && salto <= 0){
-        salto = 1; tono(1200,.2,.2,'square'); }
-    salto = Math.max(0, salto - dt*1.4);
-    enMano.forEach(m => { m.position.y = Math.sin(salto*Math.PI)*.18; m.rotation.y = salto*Math.PI*4; });
-  }
+  jugarMano(dt);
   espejado.visible = mapa === 3 && cabeza.z > 6;
   if (!espejado.visible) return;
   const copiar = (o, pos, q) => {
@@ -946,16 +1022,18 @@ function preparar(c){
   c.on('close', () => {
     conexiones = conexiones.filter(x => x !== c);
     if (esAnfitrion) quitar(c.peer); else [...otros.keys()].forEach(quitar);
+    if (!esAnfitrion || c.peer === idMonstruo){ idMonstruo = null; if (esAnfitrion) enviar({t:'rol', id:null}); }
     avisar('Un jugador salió');
   });
 }
 function mandarMapa(c){
-  if (esAnfitrion && mapa < 3) c.send({t:'mapa', n:mapa, cfg, tomadas:llaves.map(l => !l.visible)});
+  if (esAnfitrion) c.send({t:'rol', id:idMonstruo});
+  if (esAnfitrion && mapa < 3) c.send({t:'mapa', n:mapa, cfg, tomadas:llaves.map(l => !l.visible), rol:idMonstruo});
 }
 function irMapa(n){
   if (invitado()) return enviar({t:'pedir', n});
   cargar(n); reiniciar();
-  if (enRed()) enviar({t:'mapa', n, cfg, tomadas:[]});
+  if (enRed()) enviar({t:'mapa', n, cfg, tomadas:[], rol:idMonstruo});
 }
 function tomarLlave(i){
   const l = llaves[i]; if (!l || !l.visible) return;
@@ -967,10 +1045,13 @@ function ganar(){ fin = 6; volver = true; avisar('¡Escaparon! Volviendo a la sa
 function recibir(d, c){
   if (esAnfitrion) enviar(d.t === 'p' ? Object.assign(d, {id:c.peer}) : d, c);
   if (d.t === 'p') ver(d);
+  if (d.t === 'rol') idMonstruo = d.id;
+  if (d.t === 'zarpazo' && d.m === mapa && !eliminado){ atk = .8; golpeado = false; tono(110,.5,.4,'sawtooth'); }
+  if (d.t === 'ganaM' && d.m === mapa && fin <= 0) ganaMonstruo();
   if (d.t === 'pedir' && esAnfitrion) irMapa(d.n);
   if (d.t === 'hola' && esAnfitrion) mandarMapa(c);
   if (d.t === 'mapa' && !esAnfitrion){
-    cfgRed = d.cfg; cargar(d.n); cfgRed = null; reiniciar();
+    idMonstruo = d.rol; cfgRed = d.cfg; cargar(d.n); cfgRed = null; reiniciar();
     d.tomadas.forEach((si,i) => { if (si) tomarLlave(i); });
   }
   if (d.t === 'llave' && d.m === mapa) tomarLlave(d.i);
@@ -1002,7 +1083,7 @@ function ver(d){
   const firma = JSON.stringify(d.look);
   let a = otros.get(d.id);
   if (!a || a.firma !== firma){ quitar(d.id); a = armarOtro(d.look); a.firma = firma; otros.set(d.id, a); }
-  a.mapa = d.m; a.g.visible = d.m === mapa;
+  a.mapa = d.m; a.fuera = d.o; a.g.visible = d.m === mapa && d.id !== idMonstruo;
   a.pos = new T.Vector3(...d.c);
   a.cabezaO.position.copy(a.pos); a.cabezaO.quaternion.set(...d.q);
   const yaw = new T.Euler().setFromQuaternion(a.cabezaO.quaternion, 'YXZ').y;
@@ -1020,10 +1101,10 @@ function sincronizar(dt, xr){
   if (!enRed() || (reloj_red -= dt) > 0) return;
   reloj_red = .06;
   const q = new T.Quaternion().setFromRotationMatrix(xr.matrixWorld);
-  enviar({t:'p', id:miId, m:mapa, c:cabeza.toArray(), q:q.toArray(),
+  enviar({t:'p', id:miId, o:eliminado, m:mapa, c:cabeza.toArray(), q:q.toArray(),
     h:manos.map(h => h.bolita.getWorldPosition(new T.Vector3()).toArray()),
     look:Object.assign({}, puesto, esDueno ? {} : {traje:puesto.traje === 'Traje dorado' ? null : puesto.traje}),
-    f:esAnfitrion && mapa < 3 ? fantasma.position.toArray() : null});
+    f:esAnfitrion && mapa < 3 && !modoBTM() ? fantasma.position.toArray() : null});
 }
 // El monstruo persigue al jugador más cercano
 function objetivo(){
@@ -1055,7 +1136,8 @@ function curar(){ vida = 100; atk = recarga = 0; rojoP.material.opacity = 0; }
 function atacar(dt, dist, p){
   recarga -= dt; sinDano += dt;
   if (sinDano > 6) vida = Math.min(100, vida + 8*dt); // Te curas si escapas
-  if (atk <= 0 && recarga <= 0 && dist < 1.5 && cabeza.y < 2.4 && !tapado(p, cabeza)){
+  if (soyM() || eliminado) return;
+  if (!modoBTM() && atk <= 0 && recarga <= 0 && dist < 1.5 && cabeza.y < 2.4 && !tapado(p, cabeza)){
     atk = .8; golpeado = false; tono(110,.5,.4,'sawtooth'); // Aviso: ¡aléjate!
   }
   if (atk > 0 && atk < .35 && !golpeado){
@@ -1098,6 +1180,59 @@ function animar(dt){
   }
 }
 
+// ---------- Modo Be the Monster ----------
+let idMonstruo = null, eliminado = false, gatilloAntes = false, tocandoRol = false, aviso_ = 0;
+const modoBTM = () => !!idMonstruo && enRed();
+const soyM = () => modoBTM() && idMonstruo === miId;
+function elegirRol(){
+  const toca = Math.hypot(cabeza.x+4.5, cabeza.z-1) < 1 || cerca(-4.5,.9,1,.6);
+  if (toca && !tocandoRol){
+    if (!enRed()) avisar('Necesitas un amigo en la sala', 2);
+    else {
+      idMonstruo = idMonstruo === miId ? null : miId; enviar({t:'rol', id:idMonstruo});
+      avisar(soyM() ? 'Eres el MONSTRUO. Ahora elijan mapa' : 'Ya no eres el monstruo', 3); tono(150,.6,.4,'sawtooth');
+    }
+  }
+  tocandoRol = toca;
+}
+function salaEspera(){ // Para los que pierden
+  pieza(deco, 6,.1,6, 0,-.06,40, 0x2a2440); pieza(deco, 6,3.5,.2, 0,1.75,43, 0x39335a);
+  [-3,3].forEach(x => pieza(deco, .2,3.5,6, x,1.75,40, 0x39335a));
+  letra('SALA DE ESPERA', 0,2.3,42.8); deco.children[deco.children.length-1].rotation.y = Math.PI;
+}
+function eliminar(){
+  eliminado = true; aviso_ = 3; vel.set(0,0,0);
+  rig.position.set(0,SUELO,40); calibrar = .6; manos.forEach(h => h.antes = null);
+  tono(180,1.2,.5,'sawtooth'); avisar('¡Te atraparon! Espera la siguiente ronda', 3);
+}
+function ganaMonstruo(){ fin = 6; volver = true; avisar('¡Ganó el monstruo!', 6); }
+function turnoBTM(dt){
+  if (!modoBTM() || mapa >= 3) return;
+  if (eliminado){
+    rig.position.x += Math.max(-2.3, Math.min(2.3, cabeza.x)) - cabeza.x;
+    rig.position.z += Math.max(37.7, Math.min(42.3, cabeza.z)) - cabeza.z;
+    if ((aviso_ -= dt) <= 0){ aviso_ = 3;
+      const vivos = [...otros].filter(([id,a]) => id !== idMonstruo && !a.fuera).length;
+      avisar('Quedan ' + vivos + ' · ' + tema().objeto + ' ' + juntadas + '/' + llaves.length, 2.5); }
+  }
+  if (!soyM()) return;
+  recarga -= dt;
+  let gatillo = false;
+  for (const f of renderer.xr.getSession().inputSources)
+    if (f.handedness === 'right' && f.gamepad && f.gamepad.buttons[0]) gatillo = f.gamepad.buttons[0].pressed;
+  if (gatillo && !gatilloAntes && recarga <= 0 && espera <= 0 && !panel.visible){
+    recarga = 1.5; enviar({t:'zarpazo', m:mapa}); tono(110,.5,.4,'sawtooth'); avisar('¡ZARPAZO!', .6);
+  }
+  gatilloAntes = gatillo;
+  const presas = [...otros.values()].filter(a => a.mapa === mapa);
+  if (presas.length && presas.every(a => a.fuera)){ ganaMonstruo(); enviar({t:'ganaM', m:mapa}); }
+}
+// El monstruo de la pantalla es el jugador que lo controla
+function seguirJugadorMonstruo(){
+  const a = otros.get(idMonstruo); if (!a || !a.pos) return;
+  fantasma.position.set(a.pos.x, 0, a.pos.z);
+}
+
 const reloj = new T.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), .05);
@@ -1111,28 +1246,30 @@ renderer.setAnimationLoop(() => {
       if (volver){ cargar(3); reiniciar(); } else if (enRed()) reaparecer(); else reiniciar();
     }
   } else {
-    mover(dt, xr);
-    impulsar(dt);
+    if (!(soyM() && espera > 0)){ mover(dt, xr); impulsar(dt); }
+    if (soyM()) espera -= dt;
+    turnoBTM(dt);
     antorchas.forEach(l => l.intensity = 1 + Math.random()*.25);
     admin();
     llaves.forEach(l => {
       l.rotation.y += dt*2;
-      if (l.visible && Math.hypot(l.position.x-cabeza.x, l.position.z-cabeza.z) < .7){
+      if (l.visible && !soyM() && !eliminado && Math.hypot(l.position.x-cabeza.x, l.position.z-cabeza.z) < .7){
         const k = llaves.indexOf(l); tomarLlave(k); enviar({t:'llave', i:k, m:mapa});
       }
     });
-    if (mapa === 3){ elegirMapa(dt); tienda(); }
+    if (mapa === 3){ elegirMapa(dt); tienda(); elegirRol(); }
     if (mapa === 4) inicio();
-    if (mapa < 3 && Math.abs(cabeza.x) < 1.2 && cabeza.z < -16.6){
+    if (mapa < 3 && !soyM() && !eliminado && Math.abs(cabeza.x) < 1.2 && cabeza.z < 1.1-18*G){
       if (juntadas === llaves.length){ ganar(); enviar({t:'gano', m:mapa}); }
       else if (tiempoLetrero <= 0) avisar('Faltan ' + tema().objeto, 1.5);
     }
 
     const p = fantasma.position;
-    if (invitado() && redFantasma && redFantasma.m === mapa) p.set(...redFantasma.p);
+    if (modoBTM()) seguirJugadorMonstruo();
+    else if (invitado() && redFantasma && redFantasma.m === mapa) p.set(...redFantasma.p);
     const dist = Math.hypot(cabeza.x-p.x, cabeza.z-p.z);
-    if (mapa < 3 && !panel.visible && (espera -= dt) <= 0){
-      if (!invitado()){
+    if (mapa < 3 && !panel.visible && (soyM() || (espera -= dt) <= 0)){
+      if (!invitado() && !modoBTM()){
       const t = objetivo(), lejos = p.distanceTo(t);
       const caza = lejos < 5 || (lejos < 12 && !tapado(p, t));
       if (caza) meta.set(t.x, 0, t.z);
@@ -1148,18 +1285,20 @@ renderer.setAnimationLoop(() => {
       }
       }
       atacar(dt, dist, p);
-      if (vida <= 0){
+      if (vida <= 0 && modoBTM()) eliminar();
+      else if (vida <= 0){
         mira.set(0,0,-1).transformDirection(xr.matrixWorld); mira.y = 0; mira.normalize();
         p.set(cabeza.x + mira.x*.7, cabeza.y - 1.6, cabeza.z + mira.z*.7);
         fin = 2.5; avisar('¡TE DERROTÓ!', 2.5);
         tono(180,1.2,.5,'sawtooth'); tono(930,1.2,.3,'square');
       }
-      if (fin <= 0) cajita(dt, dist);
-      if (dist < 8 && (latido -= dt) <= 0){ tono(55,.2,.6); latido = .25 + dist*.11; }
+      if (fin <= 0 && !soyM() && !eliminado) cajita(dt, dist);
+      if (!soyM() && !eliminado && dist < 8 && (latido -= dt) <= 0){ tono(55,.2,.6); latido = .25 + dist*.11; }
     }
   }
   reflejo(dt, xr);
   animar(dt);
+  fantasma.visible = mapa < 3 && !soyM();
   sincronizar(dt, xr);
   fantasma.rotation.y = Math.atan2(cabeza.x-fantasma.position.x, cabeza.z-fantasma.position.z);
   renderer.render(scene, camera);
