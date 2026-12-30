@@ -117,6 +117,29 @@ const temas = [
   {nombre:'Inicio', fondo:0x0a0614, pared:0x2a1f44, piso:0x1b1828, luzColor:0xffffff, objeto:'', muros:() => []}
 ];
 const tema = () => temas[mapa];
+// Planos hechos a partir de los dibujos (medidas en pixeles del dibujo)
+const escala = (cx,cy,ancho) => {
+  const k = 54/ancho, P = (x,y) => [(x-cx)*k, (y-cy)*k];
+  return {P, R:(x1,y1,x2,y2) => [...P((x1+x2)/2,(y1+y2)/2), Math.max(.5,(x2-x1)*k), Math.max(.5,(y2-y1)*k)]};
+};
+const C = escala(940,1050,1600), E = escala(966,966,1932);
+Object.assign(temas[0], {jugador:C.P(255,375), fantasma:C.P(1330,1360),
+  llaves:[[1320,345],[1580,375],[750,935],[270,1725],[1625,1745]].map(p => C.P(...p)),
+  muros:() => [[370,470,690,610],[345,610,490,880], [915,520,1340,745],[1120,745,1390,975],
+    [270,1090,570,1235],[295,1235,460,1420], [640,1140,1140,1300],[605,1300,845,1580],
+    [1462,490,1498,1500]].map(a => C.R(...a))});
+Object.assign(temas[1], {jugador:E.P(170,230), fantasma:E.P(1700,1850),
+  llaves:[[60,365],[550,510],[1410,1245],[1860,730],[1865,925],[1400,1870]].map(p => E.P(...p)),
+  muros:() => [[495,150,1560,150],[495,150,495,240],[1560,150,1560,240], // salones
+    [210,300,210,1325], [1785,370,1785,860],[1785,990,1785,1690],[1785,850,1932,850],
+    [375,1650,1590,1650],[375,1550,375,1650],[1590,1550,1590,1650],
+    [400,350,850,350],[1010,360,1515,360], [400,350,400,725],[400,895,400,1345], // cancha
+    [1515,360,1515,810],[1515,945,1515,1345], [400,1345,845,1345],[1035,1345,1515,1345]].map(a => E.R(...a))});
+Object.assign(temas[2], {jugador:E.P(1565,110), fantasma:E.P(135,1590),
+  llaves:[[175,135],[1840,575],[800,985],[75,1255],[1580,1800]].map(p => E.P(...p)),
+  muros:() => [[450,320,1520,320],[290,440,290,1615],[1710,460,1710,1520],[505,1680,1470,1680],
+    [310,0,310,320],[1705,0,1705,320],[1710,320,1932,320],
+    [0,1710,290,1710],[290,1710,290,1932],[1680,1700,1932,1700],[1680,1700,1680,1932]].map(a => E.R(...a))});
 const G = 1.5; // Qué tan grandes son los mapas (1 = 36 metros)
 const grande = lista => lista.map(m => m.map((v,i) => i === 2 && m[2] < 1 ? v : i === 3 && v < 1 ? v : v*G));
 const deco = new T.Group(); scene.add(deco);
@@ -184,24 +207,56 @@ function cargar(n){
     pieza(deco, lado,.1,largo, 0,3.5,cz, 0x1a1c20);
   }
   if (n === 1){
-    [-15,-11,11,15].forEach(x => [-13,-9,7,11].forEach(z => estorbo(x*G,z*G,1.2,.8, g => {
-      pieza(g, 1.2,.08,.8, 0,.75,0, 0x8a5a2b);
-      [-.5,.5].forEach(a => pieza(g, .08,.75,.7, a,.37,0, 0x333333));
-      pieza(g, .5,.06,.5, 0,.45,.75, 0x6b4420);
-    })));
-    [[-12,-17.4],[12,-17.4]].forEach(p => pieza(deco, 6,1.6,.1, p[0]*G,1.7,p[1]*G, 0x1f3d2b));
-    for (let i = 0; i < 90; i++) // Hojas tiradas
-      pieza(deco, .25,.01,.35, (Math.random()*34-17)*G, .01, (Math.random()*34-17)*G, 0xb8b49c).rotation.y = Math.random()*6;
+    const pupitre = (px,py) => { const [x,z] = E.P(px,py); estorbo(x,z,1.2,.8, g => {
+      pieza(g, 1.2,.08,.8, 0,.75,0, 0x8a5a2b); [-.5,.5].forEach(a => pieza(g, .08,.75,.7, a,.37,0, 0x333333)); }); };
+    [650,780,1150,1300].forEach(x => { pupitre(x,30); pupitre(x,1790); });
+    [500,700,900,1100].forEach(y => { pupitre(80,y); });
+    [1150,1300,1450].forEach(y => pupitre(1865,y));
+    [450,600,750].forEach(y => { const [x,z] = E.P(1900,y); // Baños
+      estorbo(x,z,1.4,.15, g => pieza(g, 1.4,1.8,.12, 0,.9,0, 0x9fb6b8));
+      pieza(deco, .5,.4,.6, x+.4,.2,z+1.6, 0xe8e8e8); });
+    const linea = (x1,y1,x2,y2) => { const m = E.R(x1,y1,x2,y2); pieza(deco, m[2],.01,m[3], m[0],.012,m[1], 0xd8d8d8, true); };
+    linea(550,500,1380,512); linea(550,1190,1380,1202); linea(550,500,562,1202); linea(1368,500,1380,1202); linea(550,845,1380,857);
+    [[966,500],[966,1190]].forEach(p => { const [x,z] = E.P(...p); // Canastas
+      pieza(deco, .12,2.6,.12, x,1.3,z, 0x555555); pieza(deco, 1.2,.7,.08, x,2.6,z, 0xeeeeee); });
+    for (let k = 0; k < 160; k++)
+      pieza(deco, .25,.01,.35, Math.random()*52-26, .01, Math.random()*52-26, 0xb8b49c).rotation.y = Math.random()*6;
   }
   if (n === 2){
-    [[-15,-12],[-15,0],[-15,12],[15,-12],[15,0],[15,12],[-4,0],[4,0]].forEach(p => estorbo(p[0]*G,p[1]*G,1.8,1.4, g => {
-      pieza(g, 1.8,2,1.4, 0,1,0, 0x2b333d);
-      pieza(g, 1.4,.6,1.45, 0,1.45,0, 0x0fe0c0, true);
-      for (let i = 0; i < 5; i++) pieza(g, .12,.12,1.48, -.6+i*.3,.7,0, i%2 ? 0xff3b3b : 0x35ff6a, true);
-      const tubo = new T.Mesh(new T.CylinderGeometry(.2,.2,1.5,20), roca(0x707c88));
-      tubo.position.y = 2.75; g.add(tubo);
-    }));
-    for (let z = -15*G; z <= 15*G; z += 6) pieza(deco, 36*G,.02,.12, 0,.01,z, 0x1688aa, true);
+    const sitio = (px,py,w,d,armar) => { const [x,z] = E.P(px,py); estorbo(x,z,w,d,armar); };
+    const letrero = (texto,px,py) => { const [x,z] = E.P(px,py); letra(texto, x,2.7,z); return deco.children[deco.children.length-1]; };
+    [480,680,880,1280,1480].forEach(px => sitio(px,45,1.8,1.2, g => { // Comunicación
+      pieza(g, 1.8,2,1.2, 0,1,0, 0x2b333d); pieza(g, 1.4,.6,1.25, 0,1.45,0, 0x0fe0c0, true);
+      for (let k = 0; k < 5; k++) pieza(g, .12,.12,1.28, -.6+k*.3,.7,0, k%2 ? 0xff3b3b : 0x35ff6a, true); }));
+    [500,700,900,1450].forEach(py => sitio(60,py,.8,2.4, g => { // Armería (de adorno)
+      pieza(g, .8,1.9,2.4, 0,.95,0, 0x3a4228);
+      [-.8,-.4,0,.4,.8].forEach(a => { pieza(g, .1,1.2,.08, .44,1.1,a, 0x15171a); pieza(g, .12,.3,.14, .44,.55,a, 0x6b4420); }); }));
+    [800,1050,1300].forEach(py => sitio(1820,py,1.6,2.2, g => { // Comedor
+      pieza(g, 1.6,.1,2.2, 0,.75,0, 0x9aa6b0); pieza(g, .2,.75,1.8, 0,.37,0, 0x444444);
+      [-1.1,1.1].forEach(a => pieza(g, .35,.1,2.2, a,.45,0, 0x556070)); }));
+    [620,900].forEach(px => sitio(px,1830,3,1.8, g => { // Autos
+      pieza(g, 3,.7,1.8, 0,.7,0, 0x4a5230); pieza(g, 1.5,.7,1.7, -.2,1.35,0, 0x4a5230);
+      pieza(g, 1.2,.4,1.75, -.2,1.4,0, 0x8fd0ff, true);
+      [-1,1].forEach(a => [-.9,.9].forEach(b => { const rueda = new T.Mesh(new T.CylinderGeometry(.4,.4,.25,24), roca(0x111111));
+        rueda.position.set(a,.4,b); rueda.rotation.x = Math.PI/2; g.add(rueda); })); }));
+    sitio(1250,1825,4,2.2, g => { // Helicóptero
+      pieza(g, 2.4,1.4,1.6, -.5,1.2,0, 0x3f4a35); pieza(g, .9,.8,1.65, -1.3,1.4,0, 0x8fd0ff, true);
+      pieza(g, 2.2,.35,.35, 1.6,1.4,0, 0x3f4a35); pieza(g, .15,.9,.1, 2.6,1.7,0, 0x222222);
+      pieza(g, .2,.5,.2, -.4,2.1,0, 0x222222); pieza(g, 4.6,.05,.25, -.4,2.4,0, 0x222222);
+      pieza(g, .25,.05,4.6, -.4,2.4,0, 0x222222); [-.7,.7].forEach(b => pieza(g, 2.4,.1,.12, -.5,.15,b, 0x222222)); });
+    letrero('COMUNICACIÓN',966,200); letrero('ARMERÍA',150,966).rotation.y = Math.PI/2;
+    letrero('COMEDOR',1800,450).rotation.y = -Math.PI/2; letrero('VEHÍCULOS',966,1720).rotation.y = Math.PI;
+    for (let z = -12; z <= 12; z += 6) pieza(deco, 36,.02,.12, 0,.01,z, 0x1688aa, true);
+  }
+  if (n === 0){ // Minas
+    const sobre = (px,py) => C.P(px,py);
+    for (let py = 520; py < 1500; py += 160){
+      const [x,z] = sobre(1610,py);
+      pieza(deco, 2.2,.08,.25, x,.02,z, 0x5a3a1a); [-.7,.7].forEach(a => pieza(deco, .1,.1,4.6, x+a,.08,z, 0x777777));
+    }
+    [600,1100,1400].forEach(py => { const [x,z] = sobre(1610,py);
+      [-3.4,3.4].forEach(a => pieza(deco, .25,3.4,.25, x+a,1.7,z, 0x6b4420)); pieza(deco, 7,.25,.3, x,3.2,z, 0x6b4420); });
+    const [mx,mz] = sobre(960,300); letra('SALIDA', 0,2.9,mz);
   }
   if (n === 3){
     cajasSala.forEach((x,i) => {
@@ -220,28 +275,28 @@ function cargar(n){
   }
   fijos = muros.length;
   cfg.muros.forEach(ponerMuro);
-  (n === 3 ? [[0,0],[0,10]] : n === 4 ? [[0,0]] : grande([[-13.5,0],[13.5,0],[0,-12],[0,12]])).concat(cfg.antorchas).forEach(ponerAntorcha);
+  (n === 3 ? [[0,0],[0,10]] : n === 4 ? [[0,0]] : [[-18,0],[18,0],[0,-18],[0,18]]).concat(cfg.antorchas).forEach(ponerAntorcha);
   llaves.splice(0).forEach(l => scene.remove(l));
-  if (n < 3) grande([[-13.5,-13.5],[13.5,13.5],[-13.5,14]]).concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
+  if (n < 3) tema().llaves.concat(cfg.llaves).forEach(p => llaves.push(crearLlave(p)));
   cielo.intensity = n >= 3 ? .9 : cfg.luz;
   puerta.visible = fantasma.visible = n < 3;
   if (n < 3) salaEspera();
-  if (n === 3){ estorbo(-4.5,1,.8,.8, g => pieza(g, .8,.9,.8, 0,.45,0, 0x8c1410)); letra('Ser monstruo', -4.5,1.4,1); deco.children[deco.children.length-1].rotation.y = Math.PI/2; fijos = muros.length; }
+  if (n === 3){ armarPC(); estorbo(-4.5,1,.8,.8, g => pieza(g, .8,.9,.8, 0,.45,0, 0x8c1410)); letra('Ser monstruo', -4.5,1.4,1); deco.children[deco.children.length-1].rotation.y = Math.PI/2; fijos = muros.length; }
   [gorila, maestra, soldado].forEach((m,i) => m.visible = i === n);
 }
 
 const puerta = caja(2,2.6,.2,0,1.3,-17.3*G,0x8a2b2b);
 
 // Ajustes del panel (se guardan en este visor)
-const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : mapa === 4 ? [0,1.5] : [0,15*G], fantasma:[13.5*G,-13.5*G],
-  muros:mapa < 3 ? grande(tema().muros()) : tema().muros(), antorchas:[], luz:.55});
+const inicial = () => ({llaves:[], vel:1, jugador:mapa === 3 ? [0,2] : mapa === 4 ? [0,1.5] : tema().jugador, fantasma:tema().fantasma || [0,0],
+  muros:tema().muros(), antorchas:[], luz:.55});
 let cfg = inicial();
 function leer(){
   const c = inicial();
-  try { Object.assign(c, JSON.parse(localStorage.getItem('juego4_' + mapa)) || {}); } catch(e){}
+  try { Object.assign(c, JSON.parse(localStorage.getItem('juego5_' + mapa)) || {}); } catch(e){}
   return c;
 }
-const guardar = () => { try { localStorage.setItem('juego4_' + mapa, JSON.stringify(cfg)); } catch(e){} };
+const guardar = () => { try { localStorage.setItem('juego5_' + mapa, JSON.stringify(cfg)); } catch(e){} };
 function crearLlave(p){
   if (mapa === 1){ // Libreta, lápiz y libreta
     const g = new T.Group();
@@ -574,7 +629,7 @@ const opciones = [
   ['Jugador aparece aquí', () => { cfg.jugador = aqui(); avisar('Guardado'); }],
   ['Lollipop aparece aquí', () => { cfg.fantasma = aqui(); avisar('Guardado'); }],
   ['Borrar mis cambios', () => {
-    try { localStorage.removeItem('juego4_' + mapa); } catch(e){}
+    try { localStorage.removeItem('juego5_' + mapa); } catch(e){}
     cargar(mapa); reiniciar(); }],
   ['Ir a la sala de mapas', () => { panel.visible = false; cargar(3); reiniciar(); }],
   ['Reiniciar y cerrar', () => { panel.visible = false; reiniciar(); }]
@@ -1233,6 +1288,60 @@ function seguirJugadorMonstruo(){
   fantasma.position.set(a.pos.x, 0, a.pos.z);
 }
 
+// ---------- Computadora espacial de salas ----------
+const hojaPC = document.createElement('canvas'); hojaPC.width = 768; hojaPC.height = 672;
+const texPC = new T.CanvasTexture(hojaPC); texPC.minFilter = T.LinearFilter;
+const PC = {x:4.6, y:1.1, z:1};
+const teclas = ['1','2','3','4','5','6','7','8','9','0'].map((t,i) =>
+  ({t, x:30 + (i%5)*144, y:300 + Math.floor(i/5)*118, w:130, h:100}))
+  .concat(['BORRAR','CONECTAR','SALIR'].map((t,i) => ({t, x:30 + i*240, y:540, w:225, h:105})));
+let codigoPC = '', tocadaPC = null, relojPC = 0;
+function pintarPC(){
+  const c = hojaPC.getContext('2d');
+  c.fillStyle = '#0b2f9e'; c.fillRect(0,0,768,672);
+  c.textAlign = 'center'; c.fillStyle = '#fff';
+  c.font = 'bold 46px monospace'; c.fillText('COMPUTADORA DE SALAS',384,55);
+  c.font = 'bold 56px monospace'; c.fillText('Código: ' + (codigoPC || '_ _ _ _'),384,135);
+  c.font = '34px monospace';
+  const estado = !nombreSala ? 'Sin sala' : fallo ? fallo : enRed() ? 'CONECTADO a ' + nombreSala : 'Esperando en ' + nombreSala + '...';
+  c.fillText(estado,384,200,730);
+  const gente = !nombreSala ? 'Escribe un número y toca CONECTAR' :
+    'Gente conectada: ' + (enRed() ? otros.size + 1 : 1) + ' de 4';
+  c.fillText(gente,384,255,730);
+  c.strokeStyle = '#fff'; c.lineWidth = 4;
+  teclas.forEach(k => { c.strokeRect(k.x,k.y,k.w,k.h); c.font = 'bold ' + (k.t.length > 1 ? 38 : 56) + 'px monospace';
+    c.fillText(k.t, k.x + k.w/2, k.y + k.h/2 + 18, k.w - 10); });
+  texPC.needsUpdate = true;
+}
+function armarPC(){
+  estorbo(5,PC.z,.6,2, g => {
+    pieza(g, .6,.35,1.9, 0,.18,0, 0x3a4352);
+    pieza(g, .12,1.6,1.8, -.22,1.1,0, 0x8a96a8);
+    [-.95,.95].forEach(z => pieza(g, .15,1.6,.08, -.25,1.1,z, 0x35e0ff, true));
+  });
+  const m = new T.Mesh(new T.PlaneGeometry(1.6,1.4), new T.MeshBasicMaterial({map:texPC, fog:false}));
+  m.position.set(PC.x, PC.y, PC.z); m.rotation.y = -Math.PI/2; deco.add(m); pintarPC();
+}
+function salirSala(){
+  const viejo = peer; peer = null; esAnfitrion = false; conexiones = []; miId = 'anfitrion';
+  idMonstruo = null; redFantasma = null; [...otros.keys()].forEach(quitar);
+  if (viejo) viejo.destroy();
+  nombreSala = ''; fallo = ''; pintarRed();
+}
+function computadora(dt){
+  const toca = teclas.find(k => cerca(PC.x, PC.y + .7 - (k.y + k.h/2)/480, PC.z - .8 + (k.x + k.w/2)/480, .13)) || null;
+  if (toca && toca !== tocadaPC){
+    tono(700,.08,.3,'square');
+    if (toca.t === 'BORRAR') codigoPC = codigoPC.slice(0,-1);
+    else if (toca.t === 'SALIR'){ salirSala(); codigoPC = ''; }
+    else if (toca.t === 'CONECTAR'){ if (codigoPC){ salirSala(); conectar(codigoPC); } else avisar('Escribe un código', 2); }
+    else if (codigoPC.length < 6) codigoPC += toca.t;
+    pintarPC();
+  }
+  tocadaPC = toca;
+  if ((relojPC -= dt) <= 0){ relojPC = .5; pintarPC(); }
+}
+
 const reloj = new T.Clock();
 renderer.setAnimationLoop(() => {
   const dt = Math.min(reloj.getDelta(), .05);
@@ -1257,7 +1366,7 @@ renderer.setAnimationLoop(() => {
         const k = llaves.indexOf(l); tomarLlave(k); enviar({t:'llave', i:k, m:mapa});
       }
     });
-    if (mapa === 3){ elegirMapa(dt); tienda(); elegirRol(); }
+    if (mapa === 3){ elegirMapa(dt); tienda(); elegirRol(); computadora(dt); }
     if (mapa === 4) inicio();
     if (mapa < 3 && !soyM() && !eliminado && Math.abs(cabeza.x) < 1.2 && cabeza.z < 1.1-18*G){
       if (juntadas === llaves.length){ ganar(); enviar({t:'gano', m:mapa}); }
