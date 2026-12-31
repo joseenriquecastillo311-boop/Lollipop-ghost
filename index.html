@@ -19,7 +19,7 @@ canvas{position:fixed;left:-9999px}
 <button id="entrar">Entrar en VR</button>
 <p id="estado"></p>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const T = THREE, estado = document.getElementById('estado');
 const scene = new T.Scene();
@@ -63,7 +63,7 @@ function ondular(geo, f){
   geo.computeVertexNormals(); return geo;
 }
 function piedra(geo, c, x,y,z, fuerza){
-  const m = new T.Mesh(ondular(geo, fuerza), roca(c)); m.position.set(x,y,z); scene.add(m); return m;
+  const m = new T.Mesh(ondular(geo, fuerza), roca(c)); m.position.set(x,y,z); deco.add(m); return m;
 }
 // Caja con orillas redondas
 function redondo(w,h,d,radio=.08){
@@ -150,7 +150,8 @@ function pieza(g, w,h,d, x,y,z, color, brilla){
 // Mueble o máquina que también choca
 function estorbo(x,z,w,d, armar){
   const g = new T.Group(); g.position.set(x,0,z); armar(g); scene.add(g);
-  muros.push([x,z,w,d]); mallas.push(g);
+  const alto = new T.Box3().setFromObject(g).max.y;
+  muros.push([x,z,w,d, isFinite(alto) ? alto : 3.6]); mallas.push(g);
 }
 function letra(texto, x,y,z){
   const l = document.createElement('canvas'); l.width = 512; l.height = 128;
@@ -487,33 +488,58 @@ function tono(frec, dur, vol, tipo='sine'){
 }
 
 let juntadas, espera, fin, latido = 0, giroListo = true;
-// Melodía original de cajita de música (0 = silencio)
-const melodia = [784,0,659,784,880,0,784,659, 698,0,587,698,784,659,523,0];
-let nota = 0, tiempoNota = 0;
-let esperaGrito = 0;
-function grito(){
-  [1,1.06,1.5].forEach(k => {
-    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime;
-    o.type = 'sawtooth';
-    o.frequency.setValueAtTime(500*k, t);
-    o.frequency.exponentialRampToValueAtTime(1400*k, t+.25);
-    o.frequency.exponentialRampToValueAtTime(300*k, t+1.1);
-    g.gain.setValueAtTime(.18, t);
-    g.gain.exponentialRampToValueAtTime(.001, t+1.2);
-    o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t+1.2);
-  });
+// Sonidos propios de cada monstruo
+function voz(tipo, f1, f2, dur, vol, espera=0){
+  const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + espera;
+  o.type = tipo; o.frequency.setValueAtTime(f1, t); o.frequency.exponentialRampToValueAtTime(f2, t+dur);
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(vol, t+.02);
+  g.gain.exponentialRampToValueAtTime(.001, t+dur);
+  o.connect(g); g.connect(audio.destination); o.start(t); o.stop(t+dur+.05);
 }
-function cajita(dt, dist){
+function ruido(dur, vol, frec, espera=0){
+  const n = Math.floor(audio.sampleRate*dur), b = audio.createBuffer(1, n, audio.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random()*2 - 1;
+  const o = audio.createBufferSource(), f = audio.createBiquadFilter(), g = audio.createGain(), t = audio.currentTime + espera;
+  o.buffer = b; f.type = 'bandpass'; f.frequency.value = frec; f.Q.value = 1.5;
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t+dur);
+  o.connect(f); f.connect(g); g.connect(audio.destination); o.start(t);
+}
+const gritos = [
+  () => { [0,1,2].forEach(k => voz('sawtooth', 260+k*17, 70+k*9, 1.6, .22)); // Gorila: rugido
+    voz('square', 900, 180, .9, .15); ruido(1.6, .5, 500); },
+  () => { for (let k = 0; k < 7; k++) voz('sawtooth', 1500+Math.random()*900, 700+Math.random()*1100, .22, .2, k*.14); // Maestra: chillido roto
+    voz('square', 2300, 2900, 1.1, .1); ruido(1.2, .35, 3000); },
+  () => { [0,.45,.9].forEach(e => { voz('square', 320, 1150, .4, .2, e); voz('sawtooth', 87, 60, .4, .3, e); }); // Soldado: sirena y gruñido
+    ruido(1.3, .4, 1200); }
+];
+// Cada música: segundos por paso y qué suena en cada paso
+const musicas = [
+  { ritmo:.19, toca:(i,v) => { // Cueva: tambores y zumbido
+    if ([0,3,6,8,11,14].includes(i%16)) voz('sine', 110, 38, .28, v*2.5);
+    if (i%8 === 4) ruido(.12, v, 250);
+    if (i%16 === 0){ voz('sawtooth', 55, 52, 3, v*.7); voz('sawtooth', 58.5, 55, 3, v*.7); } } },
+  { ritmo:.15, toca:(i,v) => { // Escuela: piano desafinado, reloj y campana
+    const n = [311,440,0,329,466,0,311,622,587,0,440,0,329,311,0,0][i%16];
+    if (n){ voz('triangle', n, n*.985, .3, v*1.2); voz('triangle', n*1.06, n*1.05, .2, v*.5); }
+    if (i%4 === 0) ruido(.03, v*1.5, 5000);
+    if (i%64 === 32) [523,739,1047].forEach(f => voz('sine', f, f*.97, 2, v*.6)); } },
+  { ritmo:.14, toca:(i,v) => { // Base: marcha industrial y alarma
+    const b = [55,55,65,55,55,78,55,52][i%8];
+    voz('square', b, b*.9, .11, v);
+    if (i%4 === 2) ruido(.09, v*2, 1800);
+    if (i%4 === 0) voz('sine', 90, 40, .15, v*2);
+    if (i%32 === 16) voz('sawtooth', 440, 466, 1.4, v*.6); } }
+];
+let paso_m = 0, tiempoNota = 0, esperaGrito = 0, loVeia = false;
+function musica(dt, dist){
   esperaGrito -= dt;
-  if (dist < 5 && esperaGrito <= 0){ grito(); esperaGrito = 6; }
+  const loVe = espera <= 0 && dist < 14 && !tapado(fantasma.position, cabeza);
+  if (loVe && !loVeia && esperaGrito <= 0){ gritos[mapa](); esperaGrito = 7; }
+  loVeia = loVe;
   if ((tiempoNota -= dt) > 0) return;
-  tiempoNota = dist < 5 ? .13 : .28;
-  const f = melodia[nota++ % melodia.length];
-  if (!f) return;
-  const vol = .02 + .2 * Math.max(0, 1 - dist/16);
-  const desafina = dist < 5 ? .94 + Math.random()*.08 : 1;
-  tono(f*desafina, .9, vol);
-  tono(f*desafina*3, .25, vol*.25);
+  const m = musicas[mapa];
+  tiempoNota = m.ritmo * (dist < 7 ? .7 : 1); // Se acelera si está cerca
+  m.toca(paso_m++, .04 + .08*Math.max(0, 1 - dist/25));
 }
 const meta = new T.Vector3();
 const nuevaMeta = () => meta.set((Math.random()*32-16)*G, 0, (Math.random()*32-16)*G);
@@ -531,8 +557,25 @@ function reiniciar(){
   else avisar(tema().nombre + ': junta ' + llaves.length + ' ' + tema().objeto, 5);
 }
 
-const choca = (x,z) => muros.some(m =>
-  Math.abs(x-m[0]) < m[2]/2 + .25 && Math.abs(z-m[1]) < m[3]/2 + .25);
+const altoDe = m => m[4] || 3.6;
+const piesAlto = () => rig.position.y - SUELO;
+const sobre = (m,x,z,r) => Math.abs(x-m[0]) < m[2]/2 + r && Math.abs(z-m[1]) < m[3]/2 + r;
+const tapa = (x,z) => muros.some(m => sobre(m,x,z,.25) && altoDe(m) > piesAlto() + .3);
+// Si ya quedaste dentro de algo, te deja salir (antes te trababas)
+const choca = (x,z) => tapa(x,z) && !tapa(cabeza.x, cabeza.z);
+const sueloBajo = () => muros.reduce((h,m) =>
+  altoDe(m) <= 2.5 && altoDe(m) <= piesAlto() + .35 && sobre(m,cabeza.x,cabeza.z,.2) ? Math.max(h, altoDe(m)) : h, 0);
+// Las manos no atraviesan: regresa el punto a la superficie
+function sacar(p){
+  muros.forEach(m => {
+    const h = altoDe(m), dx = m[2]/2 + .04 - Math.abs(p.x-m[0]), dz = m[3]/2 + .04 - Math.abs(p.z-m[1]);
+    if (dx <= 0 || dz <= 0 || p.y >= h) return;
+    if (h - p.y < Math.min(dx,dz)) p.y = h;
+    else if (dx < dz) p.x += p.x > m[0] ? dx : -dx;
+    else p.z += p.z > m[1] ? dz : -dz;
+  });
+  return p;
+}
 
 // ¿Hay un muro entre el fantasma y el jugador?
 function tapado(a,b){
@@ -709,8 +752,14 @@ function impulsar(dt){
     h.bolita.position.copy(h.g.position).sub(cabezaLocal).multiplyScalar(LARGO).add(cabezaLocal);
     const off = h.bolita.position.clone().applyAxisAngle(arriba, rig.rotation.y);
     const p = off.clone().add(rig.position);
-    const piso = p.y < (h.antes ? .16 : .1);
-    const pared = dentro(p.x, p.z, h.antes ? .22 : .15);
+    let tope = 0, pared = false; // tope: la superficie que hay bajo la mano
+    muros.forEach(m => {
+      if (!sobre(m,p.x,p.z, h.antes ? .2 : .12)) return;
+      const a = altoDe(m);
+      if (a <= 2.5 && p.y > a - .3) tope = Math.max(tope, a);
+      else if (p.y < a) pared = true;
+    });
+    const piso = p.y < tope + (h.antes ? .16 : .1);
     if (h.g.visible && (piso || pared)){
       if (h.antes){
         const d = h.antes.clone().sub(off);
@@ -722,8 +771,9 @@ function impulsar(dt){
       }
       h.antes = off;
     } else h.antes = null;
-    if (h.g.visible) subir = Math.max(subir, .1 - p.y); // La mano no atraviesa el piso
-    if (p.y < .06) h.bolita.position.y = .06 - rig.position.y;
+    if (h.g.visible) subir = Math.max(subir, Math.min(.12, tope + .1 - p.y));
+    const libre = sacar(p.clone()); if (libre.y < .06) libre.y = .06;
+    h.bolita.position.copy(libre.sub(rig.position).applyAxisAngle(arriba, -rig.rotation.y));
     // Brazo del hombro a la mano
     const hombro = new T.Vector3(i ? .2 : -.2, -.25, 0)
       .applyAxisAngle(arriba, Math.atan2(-frente.x, -frente.z) - rig.rotation.y).add(cabezaLocal);
@@ -738,7 +788,7 @@ function impulsar(dt){
     dx = empuje.x; dz = empuje.z;
     vel.x += (dx/dt - vel.x)*.6; vel.z += (dz/dt - vel.z)*.6;
   } else {
-    const roce = Math.pow(rig.position.y <= SUELO + .02 ? .04 : .6, dt); // En el aire casi no frenas
+    const roce = Math.pow(rig.position.y <= SUELO + sueloBajo() + .02 ? .04 : .6, dt); // En el aire casi no frenas
     vel.x *= roce; vel.z *= roce;
     dx = vel.x*dt; dz = vel.z*dt;
   }
@@ -754,8 +804,9 @@ function impulsar(dt){
   if (h > 6){ vel.x *= 6/h; vel.z *= 6/h; }
   if (!choca(cabeza.x+dx, cabeza.z)){ rig.position.x += dx; cabeza.x += dx; } else vel.x = 0;
   if (!choca(cabeza.x, cabeza.z+dz)){ rig.position.z += dz; cabeza.z += dz; } else vel.z = 0;
-  const y = Math.max(SUELO, Math.min(SUELO + 2, rig.position.y + dy));
-  if (y === SUELO && vel.y < 0) vel.y = 0;
+  const base = SUELO + sueloBajo();
+  const y = Math.max(base, Math.min(SUELO + 2.8, rig.position.y + dy));
+  if (y === base && vel.y < 0) vel.y = 0;
   cabeza.y += y - rig.position.y; rig.position.y = y;
 }
 
@@ -1027,6 +1078,79 @@ function reflejo(dt, xr){
     o.scale.setScalar(.6 + Math.abs(Math.sin(performance.now()/200 + o.userData.brillo))); });
 }
 
+// ---------- Conexión por servidor (MQTT) ----------
+// Todo pasa por un servidor público: así conecta aunque vivan lejos.
+const SERVIDOR = 'wss://broker.emqx.io:8084/mqtt', TEMA = 'escapa-lollipop-v2/';
+function Peer(fijo){
+  const yo = this, oyentes = {}, lineas = new Map();
+  const emitir = (e,d) => oyentes[e] && oyentes[e](d);
+  yo.on = (e,f) => oyentes[e] = f;
+  yo.id = fijo || 'j' + Math.random().toString(36).slice(2,10);
+  const buzon = 'b' + Math.random().toString(36).slice(2,10); // Buzón de prueba
+  let abierto = false, ocupado = false, reloj = 0;
+  const cliente = mqtt.connect(SERVIDOR, {connectTimeout:10000, reconnectPeriod:3000,
+    will:{topic:TEMA + 'adios', payload:JSON.stringify({de:yo.id, k:'fin'}), qos:0}});
+  const mandar = (a,m) => cliente.publish(TEMA + a, JSON.stringify(m));
+  function linea(otro){
+    const h = {}, c = {peer:otro, open:false, visto:Date.now()};
+    c.on = (e,f) => h[e] = f;
+    c.emitir = (e,d) => h[e] && h[e](d);
+    c.send = d => mandar(otro, {k:'d', de:yo.id, d});
+    c.close = () => { mandar(otro, {k:'fin', de:yo.id}); cerrar(otro); };
+    lineas.set(otro, c); return c;
+  }
+  function cerrar(otro){
+    const c = lineas.get(otro); if (!c) return;
+    lineas.delete(otro); c.open = false; c.emitir('close');
+  }
+  function listo(){ abierto = true; emitir('open', yo.id); }
+  cliente.on('message', (tema, texto) => {
+    let m; try { m = JSON.parse(texto.toString()); } catch(e){ return; }
+    const para = tema.slice(TEMA.length);
+    if (para === buzon){ if (m.k === 'pong') ocupado = true; return; }
+    if (para === 'adios') return cerrar(m.de);
+    if (para !== yo.id || !abierto) return;
+    if (m.k === 'ping') return mandar(m.de, {k:'pong'});
+    if (m.k === 'syn'){
+      if (lineas.has(m.de)) return;
+      const c = linea(m.de); emitir('connection', c);
+      mandar(m.de, {k:'ack', de:yo.id}); c.open = true; c.emitir('open'); return;
+    }
+    const c = lineas.get(m.de); if (!c) return;
+    c.visto = Date.now();
+    if (m.k === 'ack' && !c.open){ c.open = true; c.emitir('open'); }
+    else if (m.k === 'd') c.emitir('data', m.d);
+    else if (m.k === 'fin') cerrar(m.de);
+  });
+  let empezado = false;
+  cliente.on('connect', () => {
+    if (empezado) return cliente.subscribe([TEMA + yo.id, TEMA + 'adios']);
+    empezado = true;
+    if (!fijo) return cliente.subscribe([TEMA + yo.id, TEMA + 'adios'], listo);
+    cliente.subscribe(TEMA + buzon, () => { // ¿Ya hay alguien en esta sala?
+      mandar(yo.id, {k:'ping', de:buzon});
+      setTimeout(() => {
+        if (ocupado){ cliente.end(); return emitir('error', {type:'unavailable-id'}); }
+        cliente.subscribe([TEMA + yo.id, TEMA + 'adios'], listo);
+      }, 3000);
+    });
+  });
+  const sinRed = setTimeout(() => { if (!empezado) emitir('error', {type:'sin internet o servidor'}); }, 12000);
+  // Si alguien deja de responder 30 segundos, se da por desconectado
+  reloj = setInterval(() => lineas.forEach((c,otro) => {
+    if (c.open && Date.now() - c.visto > 30000) cerrar(otro); }), 5000);
+  yo.connect = otro => {
+    const c = linea(otro); let veces = 0;
+    const tocar = () => { if (c.open || !lineas.has(otro) || veces++ > 8) return;
+      mandar(otro, {k:'syn', de:yo.id}); setTimeout(tocar, 1500); };
+    tocar(); return c;
+  };
+  yo.destroy = () => {
+    [...lineas.values()].forEach(c => mandar(c.peer, {k:'fin', de:yo.id}));
+    lineas.clear(); clearInterval(reloj); clearTimeout(sinRed); cliente.end();
+  };
+}
+
 // ---------- Multijugador (hasta 4) ----------
 // El primero que usa un código crea la sala; los demás se unen con el mismo
 let peer = null, esAnfitrion = false, conexiones = [], miId = 'anfitrion';
@@ -1054,7 +1178,7 @@ setInterval(pintarRed, 1000); pintarRed();
 function conectar(codigo){
   if (!codigo || peer) return;
   nombreSala = codigo.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
-  if (typeof Peer === 'undefined'){ fallo = 'no cargó el servicio'; return pintarRed(); }
+  if (typeof mqtt === 'undefined'){ fallo = 'no cargó el servicio'; return pintarRed(); }
   pintarRed();
   const sala = 'escapa-lollipop-' + nombreSala;
   peer = new Peer(sala);
@@ -1076,7 +1200,7 @@ function preparar(c){
   c.on('data', d => recibir(d, c));
   c.on('close', () => {
     conexiones = conexiones.filter(x => x !== c);
-    if (esAnfitrion) quitar(c.peer); else [...otros.keys()].forEach(quitar);
+    if (esAnfitrion){ quitar(c.peer); enviar({t:'salio', id:c.peer}); } else [...otros.keys()].forEach(quitar);
     if (!esAnfitrion || c.peer === idMonstruo){ idMonstruo = null; if (esAnfitrion) enviar({t:'rol', id:null}); }
     avisar('Un jugador salió');
   });
@@ -1101,6 +1225,7 @@ function recibir(d, c){
   if (esAnfitrion) enviar(d.t === 'p' ? Object.assign(d, {id:c.peer}) : d, c);
   if (d.t === 'p') ver(d);
   if (d.t === 'rol') idMonstruo = d.id;
+  if (d.t === 'salio') quitar(d.id);
   if (d.t === 'zarpazo' && d.m === mapa && !eliminado){ atk = .8; golpeado = false; tono(110,.5,.4,'sawtooth'); }
   if (d.t === 'ganaM' && d.m === mapa && fin <= 0) ganaMonstruo();
   if (d.t === 'pedir' && esAnfitrion) irMapa(d.n);
@@ -1314,7 +1439,7 @@ function pintarPC(){
   texPC.needsUpdate = true;
 }
 function armarPC(){
-  estorbo(5,PC.z,.6,2, g => {
+  estorbo(4.95,PC.z,.8,2, g => {
     pieza(g, .6,.35,1.9, 0,.18,0, 0x3a4352);
     pieza(g, .12,1.6,1.8, -.22,1.1,0, 0x8a96a8);
     [-.95,.95].forEach(z => pieza(g, .15,1.6,.08, -.25,1.1,z, 0x35e0ff, true));
@@ -1401,7 +1526,7 @@ renderer.setAnimationLoop(() => {
         fin = 2.5; avisar('¡TE DERROTÓ!', 2.5);
         tono(180,1.2,.5,'sawtooth'); tono(930,1.2,.3,'square');
       }
-      if (fin <= 0 && !soyM() && !eliminado) cajita(dt, dist);
+      if (fin <= 0 && !soyM() && !eliminado) musica(dt, dist);
       if (!soyM() && !eliminado && dist < 8 && (latido -= dt) <= 0){ tono(55,.2,.6); latido = .25 + dist*.11; }
     }
   }
