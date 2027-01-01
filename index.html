@@ -1107,7 +1107,7 @@ function Peer(fijo){
   cliente.on('message', (tema, texto) => {
     let m; try { m = JSON.parse(texto.toString()); } catch(e){ return; }
     const para = tema.slice(TEMA.length);
-    if (para === buzon){ if (m.k === 'pong') ocupado = true; return; }
+    if (para === buzon){ if (m.k === 'pong' && !ocupado){ ocupado = true; decidir(); } return; }
     if (para === 'adios') return cerrar(m.de);
     if (para !== yo.id || !abierto) return;
     if (m.k === 'ping') return mandar(m.de, {k:'pong'});
@@ -1122,17 +1122,19 @@ function Peer(fijo){
     else if (m.k === 'd') c.emitir('data', m.d);
     else if (m.k === 'fin') cerrar(m.de);
   });
-  let empezado = false;
+  let empezado = false, espera_ = 0, decidido = false;
+  function decidir(){
+    if (decidido) return; decidido = true; clearTimeout(espera_);
+    if (ocupado){ cliente.end(); return emitir('error', {type:'unavailable-id'}); }
+    cliente.subscribe([TEMA + yo.id, TEMA + 'adios'], listo);
+  }
   cliente.on('connect', () => {
     if (empezado) return cliente.subscribe([TEMA + yo.id, TEMA + 'adios']);
     empezado = true;
     if (!fijo) return cliente.subscribe([TEMA + yo.id, TEMA + 'adios'], listo);
     cliente.subscribe(TEMA + buzon, () => { // ¿Ya hay alguien en esta sala?
       mandar(yo.id, {k:'ping', de:buzon});
-      setTimeout(() => {
-        if (ocupado){ cliente.end(); return emitir('error', {type:'unavailable-id'}); }
-        cliente.subscribe([TEMA + yo.id, TEMA + 'adios'], listo);
-      }, 3000);
+      espera_ = setTimeout(decidir, 2000);
     });
   });
   const sinRed = setTimeout(() => { if (!empezado) emitir('error', {type:'sin internet o servidor'}); }, 12000);
@@ -1141,8 +1143,8 @@ function Peer(fijo){
     if (c.open && Date.now() - c.visto > 30000) cerrar(otro); }), 5000);
   yo.connect = otro => {
     const c = linea(otro); let veces = 0;
-    const tocar = () => { if (c.open || !lineas.has(otro) || veces++ > 8) return;
-      mandar(otro, {k:'syn', de:yo.id}); setTimeout(tocar, 1500); };
+    const tocar = () => { if (c.open || !lineas.has(otro) || veces++ > 20) return;
+      mandar(otro, {k:'syn', de:yo.id}); setTimeout(tocar, 700); };
     tocar(); return c;
   };
   yo.destroy = () => {
